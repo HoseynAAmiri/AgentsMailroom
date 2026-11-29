@@ -29,26 +29,27 @@ function ResolveDialogForm({
   const firstTag = eventTaskId(first, taskTags);
   const summaryLine = plural
     ? targets.map((e) => e.id).join(", ")
-    : `${first.id}${firstTag ? ` · ${firstTag}` : ""} — ${needsPreview(first, 90)}`;
+    : `${first.id}${firstTag ? ` · ${firstTag}` : ""} — ${needsPreview(first, 140)}`;
 
   return (
     <>
-      <div className="space-y-1.5">
-        <h1 id={titleId} className="font-heading text-base leading-snug font-semibold">
+      <div className="min-w-0 space-y-1.5 overflow-y-auto px-4 pt-4">
+        <h1 id={titleId} className="font-heading text-base leading-snug font-semibold break-words">
           {plural
             ? `Are you sure you answered these ${targets.length} items or want them marked resolved?`
             : "Are you sure you answered this or want it marked resolved?"}
         </h1>
-        <p id={descId} className="truncate text-xs text-muted-foreground" title={summaryLine}>
+        <p id={descId} className="line-clamp-2 min-w-0 break-words text-xs leading-relaxed text-muted-foreground">
           {summaryLine}
         </p>
       </div>
 
-      <div className="-mx-4 -mb-4 flex flex-col-reverse gap-2 rounded-b-xl border-t bg-muted/50 p-4 sm:flex-row sm:justify-end">
+      <div className="flex min-w-0 flex-col-reverse gap-2 border-t bg-muted/50 p-4 sm:flex-row sm:justify-end">
         <Button
           type="button"
           variant="outline"
           size="sm"
+          className="w-full sm:w-auto"
           autoFocus
           disabled={resolving}
           onClick={onCancel}
@@ -58,6 +59,7 @@ function ResolveDialogForm({
         <Button
           type="button"
           size="sm"
+          className="w-full sm:w-auto"
           disabled={resolving}
           data-confirm-resolve="true"
           onClick={() => void onConfirm()}
@@ -95,7 +97,7 @@ export function ResolveHumanDialog() {
       aria-labelledby={titleId}
       aria-describedby={descId}
       data-resolve-human-dialog="true"
-      className="mr-resolve-dialog fixed top-1/2 left-1/2 z-50 m-0 w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl border-0 bg-popover p-4 text-sm text-popover-foreground shadow-lg ring-1 ring-foreground/10 outline-none"
+      className="mr-resolve-dialog fixed top-1/2 right-auto bottom-auto left-1/2 z-50 m-0 box-border w-[min(92dvw,24rem)] max-w-[92dvw] max-h-[calc(100dvh-2rem)] min-w-0 -translate-x-1/2 -translate-y-1/2 gap-4 overflow-clip rounded-xl border-0 bg-popover p-0 text-sm text-popover-foreground shadow-lg ring-1 ring-foreground/10 outline-none"
       onCancel={(e) => {
         if (resolving) e.preventDefault();
       }}

@@ -107,11 +107,21 @@ test("needsPreview and firstLineSnippet return compact truncated subject or firs
 test("resolve-dialog and reading-pane keep confirmation-only dialog and truncated needs-you previews", () => {
   const dialogSrc = fs.readFileSync(new URL("../components/mailroom/resolve-dialog.tsx", import.meta.url), "utf8");
   const readingSrc = fs.readFileSync(new URL("../components/mailroom/reading-pane.tsx", import.meta.url), "utf8");
+  const cssSrc = fs.readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
   assert.equal(dialogSrc.includes("Where did you answer"), false);
   assert.equal(dialogSrc.includes("RESOLUTION_PRESETS"), false);
   assert.equal(dialogSrc.includes("Are you sure you answered"), true);
+  // Mobile layout guards: bounded <=92dvw width, reset UA right/bottom insets, overflow-clip (no horizontal scrollbar),
+  // minmax(0, 1fr) grid column, min-w-0 wrappers, and wrapping/line-clamped text without negative-margin bleed.
+  assert.equal(dialogSrc.includes("max-w-[92dvw]"), true);
+  assert.equal(dialogSrc.includes("right-auto"), true);
+  assert.equal(dialogSrc.includes("overflow-clip"), true);
+  assert.equal(dialogSrc.includes("-mx-4"), false);
+  assert.equal(dialogSrc.includes("line-clamp-2"), true);
+  assert.equal(cssSrc.includes("grid-template-columns: minmax(0, 1fr)"), true);
   // Regression guard: never combine `line-clamp-*` with `block` (`display: block` overrides `-webkit-box`)
   // and never auto-expand all openHumanIds inline when opening a thread.
   assert.equal(/line-clamp-\d+\s+block|block\s+line-clamp-\d+/.test(readingSrc), false);
+  assert.equal(/line-clamp-\d+\s+block|block\s+line-clamp-\d+/.test(dialogSrc), false);
   assert.equal(readingSrc.includes("v.filter((e) => openHumanIds.has(e.id)).forEach((e) => open.add(e.id))"), false);
 });
