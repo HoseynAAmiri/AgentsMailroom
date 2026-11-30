@@ -152,7 +152,7 @@ function ThreadRow({ t }: { t: Thread }) {
           </p>
         )}
       </div>
-      <div className="absolute top-1 right-2 hidden items-center gap-0.5 rounded-lg border bg-background/95 p-0.5 shadow-xs [@media(hover:hover)]:group-hover:flex group-focus-visible:flex group-has-[button:focus-visible]:flex">
+      <div className="absolute top-1 right-2 flex items-center gap-0.5 rounded-lg border bg-background/95 p-0.5 shadow-xs opacity-0 pointer-events-none [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-hover:pointer-events-auto group-focus-visible:opacity-100 group-has-[button:focus-visible]:opacity-100 group-has-[button:focus-visible]:pointer-events-auto">
         {deletedView ? (
           <QuickAction label="Restore" onClick={() => mark("restore", ids)} icon={RotateCcw} />
         ) : (
