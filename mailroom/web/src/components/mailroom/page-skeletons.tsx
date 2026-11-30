@@ -8,7 +8,7 @@ import {
   type MailSkeletonVariant,
 } from "@/lib/skeleton";
 import { cn } from "@/lib/utils";
-import type { View } from "./context";
+import { useMailroom, type View } from "./context";
 
 export {
   resolveGoalsSkeletonMode,
@@ -276,11 +276,14 @@ function BoardCardSkeleton({ withFooter = false }: { withFooter?: boolean }) {
 
 export function GoalsSkeleton({
   includeHeader = false,
+  admin = false,
   viewMode = "goals",
 }: {
   includeHeader?: boolean;
+  admin?: boolean;
   viewMode?: GoalsSkeletonMode;
 }) {
+  void includeHeader;
   const board = viewMode === "board";
   const flatList = viewMode === "decisions" || viewMode === "ready" || viewMode === "active";
 
@@ -297,7 +300,7 @@ export function GoalsSkeleton({
         <Bone className="h-7 w-28 rounded-md" />
         <Bone className="size-7 rounded-md" />
         <Bone className="ml-auto h-3 w-24 rounded-full" />
-        {includeHeader && <Bone className="h-7 w-20 rounded-md" />}
+        {admin && <><Bone className="h-8 w-[4.5rem] rounded-md" /><Bone className="h-8 w-[4.5rem] rounded-md" /></>}
       </header>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col px-3 pt-2 pb-2 sm:px-5 sm:pt-3">
         {board ? (
@@ -656,11 +659,13 @@ export function FilesSkeleton({ includeChrome = false }: { includeChrome?: boole
 }
 
 export function GoalsPageFallback() {
-  return <GoalsSkeleton includeHeader viewMode={readStoredGoalsMode()} />;
+  const { snap } = useMailroom();
+  return <GoalsSkeleton includeHeader admin={!!snap?.capabilities?.admin} viewMode={readStoredGoalsMode()} />;
 }
 
 export function PageSkeleton({ view }: { view: Exclude<View, "mail"> }) {
-  if (view === "goals") return <GoalsSkeleton includeHeader viewMode={readStoredGoalsMode()} />;
+  const { snap } = useMailroom();
+  if (view === "goals") return <GoalsSkeleton includeHeader admin={!!snap?.capabilities?.admin} viewMode={readStoredGoalsMode()} />;
   if (view === "team") return <TeamSkeleton />;
   if (view === "machine") return <MachineSkeleton />;
   return <FilesSkeleton includeChrome />;

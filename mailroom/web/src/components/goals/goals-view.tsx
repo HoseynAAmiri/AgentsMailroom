@@ -555,7 +555,7 @@ export function GoalsView() {
     );
   }
 
-  if (!data && !error) return <GoalsSkeleton viewMode={viewMode} includeHeader />;
+  if (!data && !error) return <GoalsSkeleton viewMode={viewMode} includeHeader admin={admin} />;
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
