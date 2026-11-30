@@ -293,36 +293,19 @@ export function GoalsSkeleton({
       aria-label="Loading goals"
       className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden"
     >
-      {includeHeader && (
-        <header data-skeleton-header="goals" className={GOALS_HEADER_CLS}>
-          <Bone className="mr-auto h-6 w-16" />
-          <Bone className="h-8 w-20 rounded-md touch:h-9 sm:h-9" />
-          <Bone className="h-8 w-20 rounded-md touch:h-9 sm:h-9" />
-        </header>
-      )}
+      <header data-skeleton-header="goals" className="flex shrink-0 flex-wrap items-center gap-1.5 border-b px-3 py-2 sm:px-5">
+        <Bone className="h-8 w-28 rounded-md" />
+        <Bone className="h-8 w-20 rounded-md" />
+        <Bone className="h-8 w-16 rounded-md" />
+        <Bone className="h-8 w-16 rounded-md" />
+        <Bone className="size-8 rounded-md" />
+        <Bone className="ml-auto h-3 w-24 rounded-full" />
+        {includeHeader && <Bone className="h-8 w-20 rounded-md" />}
+      </header>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col px-3 pt-2 pb-2 sm:px-5 sm:pt-3">
-        <div className="mx-auto w-full max-w-7xl shrink-0">
-          <div className={GOALS_TOP_BAR_CLS}>
-            <div className={GOALS_TAB_ROW_CLS}>
-              {["w-[86px]", "w-[106px]", "w-[88px]", "w-[90px]", "w-[92px]"].map((w, i) => (
-                <Bone key={i} className={cn("h-7 rounded-md touch:h-8", w)} />
-              ))}
-            </div>
-            <div className="ml-auto flex shrink-0 items-center gap-1.5">
-              <Bone className="h-2 w-12 rounded-full sm:w-16 min-[1360px]:w-28" />
-              <Bone className="h-3.5 w-16" />
-            </div>
-          </div>
-          <div className={GOALS_FILTER_GRID_CLS}>
-            {Array.from({ length: 5 }, (_, i) => (
-              <Bone key={i} className="h-8 min-h-8 w-full rounded-md touch:h-9 touch:min-h-9" />
-            ))}
-          </div>
-        </div>
-
         {board ? (
-          <div className={cn(GOALS_BOARD_GRID_CLS, GOALS_BOARD_DESKTOP_COLS_6)}>
-            {Array.from({ length: 6 }, (_, colIdx) => (
+          <div className={cn(GOALS_BOARD_GRID_CLS, "min-[1100px]:grid-flow-row min-[1100px]:grid-cols-5 min-[1100px]:auto-cols-auto min-[1100px]:overflow-x-visible")}>
+            {Array.from({ length: 5 }, (_, colIdx) => (
               <section
                 key={colIdx}
                 className="flex h-full min-h-0 min-w-0 flex-col gap-2 overflow-hidden rounded-xl border bg-muted/25 p-2"

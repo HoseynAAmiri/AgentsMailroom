@@ -566,8 +566,8 @@ export function GoalsView() {
       <header className="flex shrink-0 flex-wrap items-center gap-1.5 border-b px-3 py-2 sm:px-5" aria-label="Goals controls">
         {data && <>
           <ToggleGroup value={[viewMode === "board" ? "board" : "goals"]} onValueChange={(v) => { if (v.length) setPrefs({ viewMode: v[v.length - 1] as GoalsViewMode }); }} aria-label="Goals view" spacing={0} variant="outline" size="sm">
-            <ToggleGroupItem value="goals" aria-label="List">List <Badge variant="outline">{data.goals.length}</Badge></ToggleGroupItem>
-            <ToggleGroupItem value="board" aria-label="Board">Board <Badge variant="outline">{boardRows.length}</Badge></ToggleGroupItem>
+            <ToggleGroupItem value="goals" aria-label="List">List</ToggleGroupItem>
+            <ToggleGroupItem value="board" aria-label="Board">Board</ToggleGroupItem>
           </ToggleGroup>
           {([["decisions", "Decisions", totalDecisions], ["ready", "Ready", totalReady], ["active", "Active", totalActive]] as const).map(([key, label, count]) => <Button key={key} size="xs" type="button" variant={quick.includes(key) ? "outline" : "ghost"} aria-pressed={quick.includes(key)} className={cn("h-8 gap-1", quick.includes(key) && ACTIVE_FILTER_OUTLINE)} onClick={() => setPrefs({ quick: quick.includes(key) ? quick.filter((v) => v !== key) : [...quick, key] })}>{label} <Badge variant="outline" className="px-1">{count}</Badge></Button>)}
           <Popover><PopoverTrigger render={<Button size="icon-sm" variant="outline" aria-label={`Task filters, ${Object.values(filters).flat().length + quick.length} selected`}><SlidersHorizontal />{Object.values(filters).flat().length + quick.length > 0 && <Badge className="px-1">{Object.values(filters).flat().length + quick.length}</Badge>}</Button>} />

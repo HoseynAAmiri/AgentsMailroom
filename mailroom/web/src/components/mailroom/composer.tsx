@@ -181,8 +181,8 @@ export function Composer({ inline }: { inline?: boolean }) {
       </div>
       <div className="px-3">
         <RecipientPicker label="To" value={[...(compose.to ? [compose.to] : []), ...(compose.additionalTo ?? [])]} onChange={(v) => updateCompose({ to: v[0] ?? "", additionalTo: v.slice(1), cc: compose.cc.filter((id) => !v.includes(id)) })} exclude={compose.cc} />
-        <p className="h-5 truncate text-xs text-muted-foreground" title={(compose.additionalTo ?? []).length > 0 ? "Additional To recipients are delivered as Cc by the message bus." : undefined}>{(compose.additionalTo ?? []).length > 0 ? "Additional To recipients are delivered as Cc by the message bus." : null}</p>
         <RecipientPicker label="Cc" value={compose.cc} onChange={(v) => updateCompose({ cc: v })} exclude={[...(compose.to ? [compose.to] : []), ...(compose.additionalTo ?? [])]} />
+        <p className="h-5 truncate text-xs text-muted-foreground" title={(compose.additionalTo ?? []).length > 0 ? "Additional To recipients are delivered as Cc by the message bus." : undefined}>{(compose.additionalTo ?? []).length > 0 ? "Additional To recipients are delivered as Cc by the message bus." : null}</p>
         <div className="flex items-center gap-1.5 border-b py-1 sm:gap-2">
           <Input
             value={compose.subject}

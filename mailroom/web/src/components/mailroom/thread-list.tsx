@@ -103,7 +103,7 @@ function ThreadRow({ t }: { t: Thread }) {
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2">
           <span className={cn("min-w-0 flex-1 truncate text-sm", unread ? "font-semibold" : "text-foreground/90")}>{participants}</span>
-          <span className={cn("shrink-0 text-xs tabular-nums [@media(hover:hover)]:group-hover:invisible group-focus-within:invisible", unread ? "font-semibold text-primary" : "text-muted-foreground")}>
+          <span className={cn("shrink-0 text-xs tabular-nums [@media(hover:hover)]:group-hover:invisible group-focus-visible:invisible group-has-[button:focus-visible]:invisible", unread ? "font-semibold text-primary" : "text-muted-foreground")}>
             {listTime(preview.ts)}
           </span>
         </div>
@@ -152,7 +152,7 @@ function ThreadRow({ t }: { t: Thread }) {
           </p>
         )}
       </div>
-      <div className="absolute top-1 right-2 hidden items-center gap-0.5 rounded-lg border bg-background/95 p-0.5 shadow-xs [@media(hover:hover)]:group-hover:flex group-focus-within:flex">
+      <div className="absolute top-1 right-2 hidden items-center gap-0.5 rounded-lg border bg-background/95 p-0.5 shadow-xs [@media(hover:hover)]:group-hover:flex group-focus-visible:flex group-has-[button:focus-visible]:flex">
         {deletedView ? (
           <QuickAction label="Restore" onClick={() => mark("restore", ids)} icon={RotateCcw} />
         ) : (

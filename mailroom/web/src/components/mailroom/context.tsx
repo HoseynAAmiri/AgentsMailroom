@@ -288,6 +288,7 @@ export function MailroomProvider({ children }: { children: ReactNode }) {
   const select = useCallback(
     (key: string | null, opts?: { markRead?: boolean; focus?: string | null }) => {
       setSelected(key);
+      if (key) setDraftClosed(true);
       setFocusEvent(opts?.focus ?? null);
       if (key && opts?.markRead !== false) {
         const t = threads.find((x) => x.key === key);
@@ -295,7 +296,7 @@ export function MailroomProvider({ children }: { children: ReactNode }) {
         if (ids.length) void mark("read", ids);
       }
     },
-    [threads, ms, mark],
+    [threads, ms, mark, setDraftClosed],
   );
 
   const setFolder = useCallback(
