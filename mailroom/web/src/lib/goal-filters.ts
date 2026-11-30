@@ -8,6 +8,6 @@ export function matchesGoalFilters(row: FilterableTask, filters: GoalFilters, qu
     (!filters.stages.length || filters.stages.includes(row.stage || '-') || (filters.stages.includes('Unstaged') && (row.stage === 'Inbox' || row.stage === 'Assign'))) &&
     (!filters.owners.length || filters.owners.includes(row.owner || '-')) &&
     (!filters.priorities.length || filters.priorities.includes(row.priority || 'normal')) &&
-    (!quick.includes('decisions') || row.decision) &&
-    (!quick.includes('ready') || row.ready) && (!quick.includes('active') || row.active);
+    (!quick.length || (quick.includes('decisions') && row.decision) ||
+      (quick.includes('ready') && row.ready) || (quick.includes('active') && row.active));
 }
