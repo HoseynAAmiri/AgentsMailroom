@@ -105,7 +105,7 @@ const priorities = ["high", "normal", "low"].map((value) => ({ value, label: val
 function FilterChoices({ label, options, selected, onToggle }: { label: string; options: SearchOption[]; selected: string[]; onToggle: (value: string) => void }) {
   return <DropdownMenu>
     <DropdownMenuTrigger render={<Button type="button" variant="outline" className="w-full justify-between" aria-label={`${label} filter, ${selected.length} selected`}><span>{label}{selected.length > 0 ? ` (${selected.length})` : ""}</span><ChevronDown className="size-4" /></Button>} />
-    <DropdownMenuContent align="start" className="max-h-64 w-[min(22rem,calc(100dvw-2rem))] overflow-y-auto">
+    <DropdownMenuContent align="start" className="max-h-64 w-[min(15rem,calc(100dvw-2rem))] overflow-y-auto">
       {options.map((option) => <DropdownMenuCheckboxItem key={option.value} checked={selected.includes(option.value)} onCheckedChange={() => onToggle(option.value)}><span className="truncate">{option.label}</span></DropdownMenuCheckboxItem>)}
     </DropdownMenuContent>
   </DropdownMenu>;
@@ -564,7 +564,7 @@ export function GoalsView() {
             <ToggleGroupItem value="board" aria-label="Board">Board</ToggleGroupItem>
           </ToggleGroup>
           <Popover><PopoverTrigger render={<Button size="icon-sm" variant="outline" aria-label={`Task filters, ${Object.values(filters).flat().length + quick.length} selected`}><SlidersHorizontal />{Object.values(filters).flat().length + quick.length > 0 && <Badge className="px-1">{Object.values(filters).flat().length + quick.length}</Badge>}</Button>} />
-            <PopoverContent align="start" className="w-[min(20rem,calc(100dvw-1rem))] max-h-[min(75dvh,40rem)] space-y-2 overflow-y-auto">
+            <PopoverContent align="start" className="w-[min(16rem,calc(100dvw-1rem))] max-h-[min(75dvh,40rem)] space-y-2 overflow-y-auto">
               <div className="flex items-center justify-between"><strong>Task filters</strong><Button type="button" size="xs" variant="ghost" onClick={clearViewFilters}>Clear all</Button></div>
               <div className="grid gap-2">
                 <FilterChoices label="Quick filters" options={[{value:"decisions",label:"Decisions"},{value:"ready",label:"Ready"},{value:"active",label:"Active"}]} selected={quick} onToggle={(key) => setPrefs({ quick: quick.includes(key) ? quick.filter((v) => v !== key) : [...quick, key] })} />
