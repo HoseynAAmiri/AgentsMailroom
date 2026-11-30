@@ -140,6 +140,11 @@ export function MailroomProvider({ children }: { children: ReactNode }) {
   const { snap, events, snapshotReceivedAt, connected, error, refresh, setUserState, appendEvents } = useBus();
   const tickNow = useNow(30000);
   const activityNow = resolveActivityNow(tickNow, snapshotReceivedAt);
+  useEffect(() => {
+    if (snap?.capabilities?.admin !== undefined) {
+      try { localStorage.setItem("mr-skeleton-admin", String(snap.capabilities.admin)); } catch { /* storage unavailable */ }
+    }
+  }, [snap?.capabilities?.admin]);
   const [view, setViewRaw] = useLocalStorage<View>("mr-view", "mail");
   const [mailTasks, setMailTasks] = useState<MailTaskIndex>();
   const refreshMailTasks = useCallback(async () => {

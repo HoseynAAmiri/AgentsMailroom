@@ -658,14 +658,19 @@ export function FilesSkeleton({ includeChrome = false }: { includeChrome?: boole
   );
 }
 
+function skeletonAdmin(known: boolean | undefined): boolean {
+  if (known !== undefined) return known;
+  try { return localStorage.getItem("mr-skeleton-admin") === "true"; } catch { return false; }
+}
+
 export function GoalsPageFallback() {
   const { snap } = useMailroom();
-  return <GoalsSkeleton includeHeader admin={!!snap?.capabilities?.admin} viewMode={readStoredGoalsMode()} />;
+  return <GoalsSkeleton includeHeader admin={skeletonAdmin(snap?.capabilities?.admin)} viewMode={readStoredGoalsMode()} />;
 }
 
 export function PageSkeleton({ view }: { view: Exclude<View, "mail"> }) {
   const { snap } = useMailroom();
-  if (view === "goals") return <GoalsSkeleton includeHeader admin={!!snap?.capabilities?.admin} viewMode={readStoredGoalsMode()} />;
+  if (view === "goals") return <GoalsSkeleton includeHeader admin={skeletonAdmin(snap?.capabilities?.admin)} viewMode={readStoredGoalsMode()} />;
   if (view === "team") return <TeamSkeleton />;
   if (view === "machine") return <MachineSkeleton />;
   return <FilesSkeleton includeChrome />;
