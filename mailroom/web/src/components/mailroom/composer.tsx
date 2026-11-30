@@ -40,6 +40,7 @@ export function Composer({ inline }: { inline?: boolean }) {
   const mentionAgents = useAddressable();
   const [mention, setMention] = useState<{start: number; end: number; query: string} | null>(null);
   const [mentionIndex, setMentionIndex] = useState(0);
+  const [mentionPosition, setMentionPosition] = useState({ left: 0, top: 0, maxHeight: 200 });
   const [confirmClose, setConfirmClose] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -49,6 +50,13 @@ export function Composer({ inline }: { inline?: boolean }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const mode = compose?.mode;
+
+  useEffect(() => {
+    const close = () => setMention(null);
+    const hide = () => { if (document.hidden) close(); };
+    window.addEventListener("blur", close); document.addEventListener("visibilitychange", hide);
+    return () => { window.removeEventListener("blur", close); document.removeEventListener("visibilitychange", hide); };
+  }, []);
 
   useEffect(() => {
     if (!mode) return;
@@ -102,7 +110,27 @@ export function Composer({ inline }: { inline?: boolean }) {
     requestAnimationFrame(() => { bodyRef.current?.focus(); bodyRef.current?.setSelectionRange(before.length + insertion.length, before.length + insertion.length); });
   };
   const trackMention = (value: string, cursor: number) => {
-    setMention(mentionAt(value, cursor));
+    const current = mentionAt(value, cursor);
+    setMention(current);
+    if (current && bodyRef.current) {
+      const textarea = bodyRef.current;
+      const computed = getComputedStyle(textarea);
+      const mirror = document.createElement("div");
+      const properties = ["boxSizing", "width", "fontFamily", "fontSize", "fontWeight", "fontStyle", "fontVariant", "letterSpacing", "lineHeight", "textTransform", "textIndent", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "borderTopWidth", "borderRightWidth", "borderBottomWidth", "borderLeftWidth", "wordSpacing", "overflowWrap", "wordBreak"] as const;
+      for (const property of properties) mirror.style[property] = computed[property];
+      Object.assign(mirror.style, { position: "fixed", visibility: "hidden", whiteSpace: "pre-wrap", overflow: "hidden", top: "0", left: "0" });
+      mirror.textContent = value.slice(0, cursor);
+      const marker = document.createElement("span"); marker.textContent = "\u200b"; mirror.appendChild(marker); document.body.appendChild(mirror);
+      const x = marker.offsetLeft - textarea.scrollLeft;
+      const y = marker.offsetTop - textarea.scrollTop;
+      const line = parseFloat(computed.lineHeight) || parseFloat(computed.fontSize) * 1.2;
+      const host = textarea.parentElement!;
+      const availableBelow = host.clientHeight - (textarea.offsetTop + y + line);
+      const maxHeight = Math.max(60, Math.min(288, Math.max(availableBelow, textarea.offsetTop + y)));
+      const top = availableBelow >= Math.min(180, maxHeight) ? textarea.offsetTop + y + line : Math.max(0, textarea.offsetTop + y - maxHeight);
+      setMentionPosition({ left: Math.max(0, Math.min(textarea.offsetLeft + x, host.clientWidth - Math.min(352, host.clientWidth))), top, maxHeight });
+      mirror.remove();
+    }
     setMentionIndex(0);
   };
 
@@ -208,6 +236,7 @@ export function Composer({ inline }: { inline?: boolean }) {
           if (e.key === "Enter" && !e.ctrlKey && !e.metaKey) { e.preventDefault(); e.stopPropagation(); chooseMention(mentionOptions[mentionIndex]?.id ?? mentionOptions[0].id); }
         }}
         onBlur={() => setMention(null)}
+        onScroll={(e) => { if (mention) trackMention(e.currentTarget.value, e.currentTarget.selectionStart); }}
         onKeyUp={(e) => { if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) trackMention(e.currentTarget.value, e.currentTarget.selectionStart); }}
         onPaste={(e) => {
           if (e.clipboardData.files.length) {
@@ -221,7 +250,7 @@ export function Composer({ inline }: { inline?: boolean }) {
           inline ? "min-h-40" : "min-h-0 flex-1",
         )}
       />
-      {mention && mentionOptions.length > 0 && <div role="listbox" aria-label="Mention an agent" className="absolute bottom-2 left-3 z-50 max-h-72 w-[min(22rem,calc(100dvw-2rem))] overflow-y-auto rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      {mention && mentionOptions.length > 0 && <div role="listbox" aria-label="Mention an agent" style={{ left: mentionPosition.left, top: mentionPosition.top, maxHeight: mentionPosition.maxHeight }} className="absolute z-50 w-[min(22rem,calc(100dvw-2rem))] overflow-y-auto rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {mentionOptions.map((a, i) => <button type="button" role="option" aria-selected={i === mentionIndex} key={a.id}
           onPointerDown={(e) => e.preventDefault()} onMouseEnter={() => setMentionIndex(i)} onClick={() => chooseMention(a.id)}
           className={cn("flex w-full items-center gap-2 rounded-md px-2 py-2 text-left", i === mentionIndex && "bg-accent")}>

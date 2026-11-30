@@ -26,9 +26,9 @@ export function Tip({ label, children, className, side }: { label: string; child
   );
 }
 
-export function AgentAvatar({ id, size = "md", agent, showState }: { id: string; size?: "sm" | "md" | "lg"; agent?: Agent; showState?: boolean }) {
+export function AgentAvatar({ id, size = "md", agent, showState }: { id: string; size?: "xs" | "sm" | "md" | "lg"; agent?: Agent; showState?: boolean }) {
   const { avatarColors, lastActivity, activityNow } = useMailroom();
-  const dim = size === "sm" ? "size-6 text-[10px]" : size === "lg" ? "size-10 text-sm" : "size-8 text-xs";
+  const dim = size === "xs" ? "size-4 text-[8px]" : size === "sm" ? "size-6 text-[10px]" : size === "lg" ? "size-10 text-sm" : "size-8 text-xs";
   const st = showState && agent ? effectiveState(agent, lastActivity.get(agent.id), activityNow) : null;
   return (
     <span className={cn("relative inline-flex shrink-0 overflow-visible", dim)}>
@@ -42,7 +42,7 @@ export function AgentAvatar({ id, size = "md", agent, showState }: { id: string;
         <span
           className={cn(
             "absolute rounded-full ring-background",
-            size === "sm" ? "size-[28%] ring-1" : size === "lg" ? "size-1/4 ring-2" : "size-1/4 ring-[1.5px]",
+            (size === "sm" || size === "xs") ? "size-[28%] ring-1" : size === "lg" ? "size-1/4 ring-2" : "size-1/4 ring-[1.5px]",
             STATE_DOT[st] ?? STATE_DOT.inactive,
           )}
           style={{ left: "85.355%", top: "85.355%", transform: "translate(-50%, -50%)" }}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { effectiveState } from "@/lib/format";
@@ -24,20 +24,26 @@ export function RecipientPicker({ label, value, onChange, exclude = [] }: {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const listId = useId();
+  useEffect(() => {
+    const close = () => setOpen(false);
+    const hide = () => { if (document.hidden) close(); };
+    window.addEventListener("blur", close); document.addEventListener("visibilitychange", hide);
+    return () => { window.removeEventListener("blur", close); document.removeEventListener("visibilitychange", hide); };
+  }, []);
   const [index, setIndex] = useState(0);
   const options = all.filter((a) => !exclude.includes(a.id) && !value.includes(a.id) &&
     `${a.id} ${a.name} ${a.role ?? ""}`.toLowerCase().includes(query.replace(/^@/, "").toLowerCase()));
-  const choose = (id: string) => { onChange([...value, id]); setQuery(""); setIndex(0); };
+  const choose = (id: string) => { onChange([...value, id]); setQuery(""); setIndex(0); setOpen(false); };
   return (
-    <div className="relative flex min-h-9 items-center gap-2 border-b px-1 py-1">
+    <div className="relative flex h-9 shrink-0 items-center gap-2 border-b px-1">
       <span className="w-8 shrink-0 text-sm text-muted-foreground">{label}</span>
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+      <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {value.map((id) => {
           const a = agents.get(id);
           const gone = !all.some((o) => o.id === id);
           return <Tip key={id} label={gone ? "Retired or ended — the bus will refuse this message" : id} side="bottom">
-            <span className={cn("inline-flex items-center gap-1.5 rounded-full border bg-accent/60 py-0.5 pr-1 pl-0.5 text-xs", gone && "border-destructive/50 bg-destructive/10 text-destructive")}>
-              <AgentAvatar id={id} size="sm" agent={a} showState /><span className="font-medium">{id}</span>
+            <span className={cn("inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border bg-accent/60 pr-1 pl-0.5 text-xs", gone && "border-destructive/50 bg-destructive/10 text-destructive")}>
+              <AgentAvatar id={id} size="xs" agent={a} showState /><span className="font-medium">{id}</span>
               {a?.name && a.name !== id && <span className="text-muted-foreground">{a.name}</span>}
               <button type="button" aria-label={`Remove ${id}`} onClick={() => onChange(value.filter((v) => v !== id))} className="rounded-full p-0.5 hover:bg-muted"><X className="size-3" /></button>
             </span>
@@ -45,7 +51,7 @@ export function RecipientPicker({ label, value, onChange, exclude = [] }: {
         })}
         <input aria-label={`${label} recipients`} role="combobox" aria-controls={listId} aria-expanded={open} aria-autocomplete="list" value={query}
           placeholder={value.length ? "Add agent" : "Type an agent ID or name"}
-          onFocus={() => setOpen(true)} onBlur={() => setOpen(false)}
+          onClick={() => setOpen(true)} onBlur={() => setOpen(false)}
           onChange={(e) => { setQuery(e.target.value); setIndex(0); setOpen(true); }}
           onKeyDown={(e) => {
             if (e.key === "ArrowDown") { e.preventDefault(); setOpen(true); setIndex((i) => Math.min(i + 1, options.length - 1)); }
