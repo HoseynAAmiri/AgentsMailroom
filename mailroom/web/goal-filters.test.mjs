@@ -1,0 +1,20 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { emptyGoalFilters, matchesGoalFilters } from './src/lib/goal-filters.ts';
+const task = {goal:'G2',state:'doing',stage:'Run',owner:'a2',priority:'high',decision:true,ready:false,active:true};
+test('OR within fields and AND across fields', () => {
+  const f = {...emptyGoalFilters(), goals:['G1','G2'], states:['todo','doing'], owners:['a2']};
+  assert.equal(matchesGoalFilters(task,f,[]),true);
+  assert.equal(matchesGoalFilters(task,{...f,owners:['a1']},[]),false);
+  assert.equal(matchesGoalFilters(task,f,['decisions','active']),true);
+  assert.equal(matchesGoalFilters(task,f,['decisions','ready']),false);
+});
+test('empty owner and stage use the unassigned choice', () => {
+  assert.equal(matchesGoalFilters({...task, owner:'',stage:''},{...emptyGoalFilters(),owners:['-'],stages:['-']},[]),true);
+});
+
+test('Unstaged matches Inbox and Assign, but not malformed or Run', () => {
+  const f = {...emptyGoalFilters(), stages:['Unstaged']};
+  for (const stage of ['Inbox', 'Assign']) assert.equal(matchesGoalFilters({...task, stage},f,[]),true);
+  for (const stage of ['', 'Run']) assert.equal(matchesGoalFilters({...task, stage},f,[]),false);
+});

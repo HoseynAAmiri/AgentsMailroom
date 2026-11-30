@@ -207,7 +207,7 @@ export function FilesView() {
                     onClick={(e) => {
                       if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
                       e.preventDefault();
-                      openFile({ href, path: `coordination/attachments/${f.name}` });
+                      openFile({ href, path: `coordination/attachments/${f.name}`, modified: f.modified });
                     }}
                     className="block truncate hover:underline"
                   >

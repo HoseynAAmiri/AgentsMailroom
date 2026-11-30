@@ -71,7 +71,7 @@ function RepoFolderBody({
 }: {
   rootPath: string;
   title?: string;
-  onOpenFile: (file: { href: string; path: string }) => void;
+  onOpenFile: (file: { href: string; path: string; modified?: string }) => void;
 }) {
   const [currentPath, setCurrentPath] = useState(rootPath);
   const [reloadTick, setReloadTick] = useState(0);
@@ -147,7 +147,7 @@ function RepoFolderBody({
     }
     if (!entry.viewable) return;
     const href = fileHref(entry.path);
-    if (href) onOpenFile({ href, path: entry.path });
+    if (href) onOpenFile({ href, path: entry.path, modified: entry.modified });
   }
 
   return (
@@ -306,7 +306,7 @@ export function RepoFolderDialog({
   rootPath: string;
   title?: string;
   onOpenChange: (open: boolean) => void;
-  onOpenFile: (file: { href: string; path: string }) => void;
+  onOpenFile: (file: { href: string; path: string; modified?: string }) => void;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

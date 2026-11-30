@@ -61,7 +61,7 @@ export function RecipientPicker({ label, value, onChange, exclude = [] }: {
             if (e.key === "Backspace" && !query && value.length) onChange(value.slice(0, -1));
           }} className="min-w-32 flex-1 bg-transparent px-1 py-1 text-sm outline-none placeholder:text-muted-foreground" />
       </div>
-      {open && <div id={listId} role="listbox" className="absolute top-full left-9 z-50 max-h-80 w-[min(22rem,calc(100dvw-2rem))] overflow-y-auto rounded-lg border bg-popover p-1 text-popover-foreground shadow-md [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      {open && <div id={listId} role="listbox" className="absolute top-full left-9 z-50 max-h-80 w-[min(16rem,calc(100dvw-2rem))] overflow-y-auto rounded-lg border bg-popover p-1 text-popover-foreground shadow-md [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {options.length === 0 && <div className="px-3 py-2 text-sm text-muted-foreground">No agent found.</div>}
         {options.map((a, i) => <button type="button" role="option" aria-selected={i === index} key={a.id}
           onPointerDown={(e) => e.preventDefault()} onMouseEnter={() => setIndex(i)} onClick={() => choose(a.id)}

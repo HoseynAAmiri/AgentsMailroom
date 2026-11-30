@@ -100,6 +100,7 @@ interface Ctx {
 export interface ViewedFile {
   href: string;
   path: string;
+  modified?: string;
 }
 
 const MailroomContext = createContext<Ctx | null>(null);

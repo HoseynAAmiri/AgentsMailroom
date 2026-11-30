@@ -128,7 +128,7 @@ export function Composer({ inline }: { inline?: boolean }) {
       const availableBelow = host.clientHeight - (textarea.offsetTop + y + line);
       const maxHeight = Math.max(60, Math.min(288, Math.max(availableBelow, textarea.offsetTop + y)));
       const top = availableBelow >= Math.min(180, maxHeight) ? textarea.offsetTop + y + line : Math.max(0, textarea.offsetTop + y - maxHeight);
-      setMentionPosition({ left: Math.max(0, Math.min(textarea.offsetLeft + x, host.clientWidth - Math.min(352, host.clientWidth))), top, maxHeight });
+      setMentionPosition({ left: Math.max(0, Math.min(textarea.offsetLeft + x, host.clientWidth - Math.min(256, host.clientWidth))), top, maxHeight });
       mirror.remove();
     }
     setMentionIndex(0);
@@ -250,7 +250,7 @@ export function Composer({ inline }: { inline?: boolean }) {
           inline ? "min-h-40" : "min-h-0 flex-1",
         )}
       />
-      {mention && mentionOptions.length > 0 && <div role="listbox" aria-label="Mention an agent" style={{ left: mentionPosition.left, top: mentionPosition.top, maxHeight: mentionPosition.maxHeight }} className="absolute z-50 w-[min(22rem,calc(100dvw-2rem))] overflow-y-auto rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      {mention && mentionOptions.length > 0 && <div role="listbox" aria-label="Mention an agent" style={{ left: mentionPosition.left, top: mentionPosition.top, maxHeight: mentionPosition.maxHeight }} className="absolute z-50 w-[min(16rem,calc(100dvw-2rem))] overflow-y-auto rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {mentionOptions.map((a, i) => <button type="button" role="option" aria-selected={i === mentionIndex} key={a.id}
           onPointerDown={(e) => e.preventDefault()} onMouseEnter={() => setMentionIndex(i)} onClick={() => chooseMention(a.id)}
           className={cn("flex w-full items-center gap-2 rounded-md px-2 py-2 text-left", i === mentionIndex && "bg-accent")}>

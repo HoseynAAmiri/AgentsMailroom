@@ -1,0 +1,13 @@
+export type GoalFilterKey = 'goals' | 'states' | 'stages' | 'owners' | 'priorities';
+export type GoalFilters = Record<GoalFilterKey, string[]>;
+export const emptyGoalFilters = (): GoalFilters => ({ goals: [], states: [], stages: [], owners: [], priorities: [] });
+export type FilterableTask = { goal: string; state: string; stage: string; owner: string; priority: string; decision: boolean; ready: boolean; active: boolean };
+export function matchesGoalFilters(row: FilterableTask, filters: GoalFilters, quick: string[]): boolean {
+  return (!filters.goals.length || filters.goals.includes(row.goal)) &&
+    (!filters.states.length || filters.states.includes(row.state)) &&
+    (!filters.stages.length || filters.stages.includes(row.stage || '-') || (filters.stages.includes('Unstaged') && (row.stage === 'Inbox' || row.stage === 'Assign'))) &&
+    (!filters.owners.length || filters.owners.includes(row.owner || '-')) &&
+    (!filters.priorities.length || filters.priorities.includes(row.priority || 'normal')) &&
+    (!quick.includes('decisions') || row.decision) &&
+    (!quick.includes('ready') || row.ready) && (!quick.includes('active') || row.active);
+}

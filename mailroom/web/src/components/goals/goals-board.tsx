@@ -27,7 +27,6 @@ import {
 import { HoverTip } from "@/components/ui/tooltip";
 import {
   GOALS_BOARD_DESKTOP_COLS_6,
-  GOALS_BOARD_DESKTOP_COLS_7,
   GOALS_BOARD_GRID_CLS,
 } from "@/components/mailroom/page-skeletons";
 import { cn } from "@/lib/utils";
@@ -280,9 +279,9 @@ function BoardCard({ task, parsed, selectedId, admin, busy = false, onSelect, on
           <StateBadge task={task} />
           <DecisionBadge decision={task.decision} />
           {!parsed.stage && <StageBadge stage={null} parsed={parsed} />}
-          <Badge variant="outline" className="px-1.5 text-[10px]">
-            {task.owner === "user" ? "USER" : task.owner || "Unassigned"}
-          </Badge>
+          {task.owner && <Badge variant="outline" className="px-1.5 text-[10px]">
+            {task.owner === "user" ? "USER" : task.owner}
+          </Badge>}
         </button>
         <PriorityFlagControl
           task={task}
@@ -363,7 +362,9 @@ export function GoalsBoard({
   onChangePriority,
   onOpenFiles,
 }: GoalsBoardProps) {
-  const { columns, unstaged } = buildGoalsBoardColumns(tasks);
+  const grouped = buildGoalsBoardColumns(tasks);
+  const unstaged = grouped.unstaged;
+  const columns = [{ ...grouped.columns[0], items: [...grouped.columns[0].items, ...grouped.columns[1].items] }, ...grouped.columns.slice(2)];
 
   return (
     <div
@@ -371,14 +372,14 @@ export function GoalsBoard({
       aria-label="Pipeline stages board"
       className={cn(
         GOALS_BOARD_GRID_CLS,
-        !constrained && (unstaged.length > 0 ? GOALS_BOARD_DESKTOP_COLS_7 : GOALS_BOARD_DESKTOP_COLS_6),
+        !constrained && (unstaged.length > 0 ? GOALS_BOARD_DESKTOP_COLS_6 : "min-[1100px]:grid-flow-row min-[1100px]:grid-cols-5 min-[1100px]:auto-cols-auto min-[1100px]:overflow-x-visible"),
       )}
     >
       {unstaged.length > 0 && (
         <section
           data-stage-column="unstaged"
           aria-label="Needs stage"
-          className="flex h-full min-h-0 min-w-0 flex-col gap-2 overflow-hidden rounded-xl border border-amber-500/40 bg-amber-500/5 p-2"
+          className="order-last flex h-full min-h-0 min-w-0 flex-col gap-2 overflow-hidden rounded-xl border border-amber-500/40 bg-amber-500/5 p-2"
         >
           <header className="flex shrink-0 items-center justify-between gap-1.5 px-0.5">
             <div className="flex items-center gap-1">
@@ -421,14 +422,14 @@ export function GoalsBoard({
           <section
             key={col.stage}
             data-stage-column={col.stage}
-            aria-label={`Stage ${idx + 1}: ${meta.label}`}
+            aria-label={`Stage ${idx + 1}: ${idx === 0 ? "Unstaged" : meta.label}`}
             className="flex h-full min-h-0 min-w-0 flex-col gap-2 overflow-hidden rounded-xl border bg-muted/25 p-2"
           >
             <header className="shrink-0 space-y-1 px-0.5">
               <div className="flex items-center justify-between gap-1">
                 <div className="flex min-w-0 items-center gap-1">
                   <span className="font-mono text-xs text-muted-foreground tabular-nums">{idx + 1}.</span>
-                  <StageBadge stage={col.stage} />
+                  {idx === 0 ? <Badge variant="outline">Unstaged</Badge> : <StageBadge stage={col.stage} />}
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
                   {blockedCount > 0 && (
@@ -442,7 +443,7 @@ export function GoalsBoard({
                 </div>
               </div>
               <HoverTip label={meta.description}>
-                <p className="truncate text-[11px] text-muted-foreground">{meta.description}</p>
+                <p className="truncate text-[11px] text-muted-foreground">{idx === 0 ? "Inbox and Assign" : meta.description}</p>
               </HoverTip>
             </header>
             {col.items.length > 0 ? (

@@ -6,6 +6,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Download, ExternalLink, File as FileIcon, Loader2, Maximize, Minus, Plus, WrapText, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ago, fullTime } from "@/lib/format";
 import { attachmentDownloadHref, fileExtension, fileKind, type FileKind } from "@/lib/api";
 import {
   clampZoom,
@@ -637,6 +638,7 @@ function FileViewerBody({ viewing }: { viewing: ViewedFile }) {
           <p className="truncate font-mono text-[11px] text-muted-foreground" title={viewing.path}>
             {viewing.path}
           </p>
+          {viewing.modified && <p className="text-[11px] text-muted-foreground sm:hidden" title={fullTime(viewing.modified)}>Updated {ago(viewing.modified)}</p>}
         </div>
         {kind === "markdown" || kind === "json" ? (
           <Button variant="ghost" size="sm" onClick={() => setRaw((r) => !r)} className={cn(raw && "tool-active")}>
