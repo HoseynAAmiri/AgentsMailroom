@@ -8,3 +8,8 @@ export function mentionAt(value: string, cursor: number): { start: number; end: 
   const match = /(?:^|\s)@([\w.-]*)$/.exec(value.slice(0, cursor));
   return match ? { start: cursor - match[1].length - 1, end: cursor, query: match[1] } : null;
 }
+
+/** The bus requires a primary To recipient even when Cc is populated. */
+export function hasPrimaryRecipient(to: string): boolean {
+  return to.trim().length > 0;
+}

@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { api, type OutgoingMessage } from "@/lib/api";
-import { deliveryCc } from "@/lib/compose-recipients";
+import { deliveryCc, hasPrimaryRecipient } from "@/lib/compose-recipients";
 import { useBus, useLocalStorage, useNow, type RefreshOptions } from "@/hooks/use-bus";
 import { pushBack, useBackLayer, useHistoryRoot } from "@/hooks/use-back-layer";
 import {
@@ -425,7 +425,7 @@ export function MailroomProvider({ children }: { children: ReactNode }) {
   const send = useCallback(async () => {
     if (!compose) return false;
     const body = compose.body.trim();
-    if (!compose.to) {
+    if (!hasPrimaryRecipient(compose.to)) {
       toast.error("Choose a recipient in To");
       return false;
     }

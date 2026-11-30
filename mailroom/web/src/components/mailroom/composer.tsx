@@ -16,7 +16,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { RecipientPicker, useAddressable } from "./recipient-picker";
 import { AgentAvatar, CliIcon, RefChip } from "./bits";
 import { effectiveState } from "@/lib/format";
-import { mentionAt } from "@/lib/compose-recipients";
+import { hasPrimaryRecipient, mentionAt } from "@/lib/compose-recipients";
 import { useMailroom } from "./context";
 
 const MODE_LABEL = { new: "New message", reply: "Reply", replyAll: "Reply all", forward: "Forward" } as const;
@@ -268,9 +268,10 @@ export function Composer({ inline }: { inline?: boolean }) {
           <TooltipContent>Attach files (or paste or drop here)</TooltipContent>
         </Tooltip>
         <span className="hidden text-xs text-muted-foreground sm:inline">{compose.body.length} chars · draft saved</span>
+        {!hasPrimaryRecipient(compose.to) && <span className="ml-auto text-xs text-muted-foreground">Choose a To recipient to send.</span>}
         <Tooltip>
           <TooltipTrigger
-            render={<Button className="ml-auto" aria-label="Send" disabled={sending} onClick={() => void send()} />}
+            render={<Button className={cn(hasPrimaryRecipient(compose.to) && "ml-auto")} aria-label="Send" disabled={sending || !hasPrimaryRecipient(compose.to)} onClick={() => void send()} />}
           >
             {sending ? <Loader2 className="animate-spin" /> : <Send />} Send
           </TooltipTrigger>
