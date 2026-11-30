@@ -41,10 +41,10 @@ export function RecipientPicker({ label, value, onChange, exclude = [] }: {
         {value.map((id) => {
           const a = agents.get(id);
           const gone = !all.some((o) => o.id === id);
-          return <Tip key={id} label={gone ? "Retired or ended — the bus will refuse this message" : id} side="bottom">
+          return <Tip key={id} className="shrink-0" label={gone ? "Retired or ended — the bus will refuse this message" : id} side="bottom">
             <span className={cn("inline-flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border bg-accent/60 pr-1 pl-0.5 text-xs", gone && "border-destructive/50 bg-destructive/10 text-destructive")}>
               <AgentAvatar id={id} size="xs" agent={a} showState /><span className="font-medium">{id}</span>
-              {a?.name && a.name !== id && <span className="max-w-20 truncate text-muted-foreground">{a.name}</span>}
+              {a?.name && a.name !== id && <span className="hidden max-w-20 truncate text-muted-foreground sm:inline">{a.name}</span>}
               <button type="button" aria-label={`Remove ${id}`} onClick={() => onChange(value.filter((v) => v !== id))} className="rounded-full p-0.5 hover:bg-muted"><X className="size-3" /></button>
             </span>
           </Tip>;
