@@ -381,8 +381,8 @@ export function ReadingPane() {
         </DropdownMenu>
         </div>
       </div>
-      <ScrollArea className="min-h-0 flex-1">
-        <div className="mx-auto max-w-4xl space-y-3 p-3 sm:p-5">
+      <div className="max-h-[40%] shrink-0 overflow-y-auto border-b bg-background">
+        <div className="mx-auto max-w-4xl space-y-3 p-3 sm:px-5 sm:py-4">
           <div>
             <h1 className="text-lg leading-tight font-semibold break-words sm:text-xl">{thread.subject}</h1>
             <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -415,6 +415,15 @@ export function ReadingPane() {
               </div>
             </div>
           </div>
+          {start > 0 && (
+            <button type="button" onClick={() => setOlderPages((n) => n + 1)} className="w-full rounded-md border border-dashed py-2 text-xs text-muted-foreground hover:bg-muted">
+              Load earlier messages ({start})
+            </button>
+          )}
+        </div>
+      </div>
+      <ScrollArea className="min-h-0 flex-1">
+        <div className="mx-auto max-w-4xl space-y-3 p-3 sm:p-5">
           {hits.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-300/80 bg-amber-50 px-2 py-1.5 text-xs dark:border-amber-800 dark:bg-amber-950/40">
               <span className="min-w-0 flex-1 truncate">
@@ -440,11 +449,6 @@ export function ReadingPane() {
                 Later <ChevronDown />
               </Button>
             </div>
-          )}
-          {start > 0 && (
-            <button type="button" onClick={() => setOlderPages((n) => n + 1)} className="w-full rounded-md border border-dashed py-2 text-xs text-muted-foreground hover:bg-muted">
-              Load earlier messages ({start})
-            </button>
           )}
           {shown.map((e) => (
             <MessageCard
