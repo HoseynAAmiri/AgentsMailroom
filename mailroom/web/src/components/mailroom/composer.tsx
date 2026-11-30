@@ -42,6 +42,7 @@ export function Composer({ inline }: { inline?: boolean }) {
   const [mentionIndex, setMentionIndex] = useState(0);
   const [mentionPosition, setMentionPosition] = useState({ left: 0, top: 0, maxHeight: 200 });
   const [confirmClose, setConfirmClose] = useState(false);
+  const [attemptedSend, setAttemptedSend] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [taskChoices, setTaskChoices] = useState<{ id: string; title: string }[]>();
@@ -166,7 +167,7 @@ export function Composer({ inline }: { inline?: boolean }) {
         if (sending || confirmClose) return;
         if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
           e.preventDefault();
-          void send();
+          if (!hasPrimaryRecipient(compose.to)) setAttemptedSend(true); else void send();
         }
         if (e.key === "Escape" && !e.defaultPrevented) setConfirmClose(true);
       }}
@@ -180,7 +181,7 @@ export function Composer({ inline }: { inline?: boolean }) {
         </Button>
       </div>
       <div className="px-3">
-        <RecipientPicker label="To" value={[...(compose.to ? [compose.to] : []), ...(compose.additionalTo ?? [])]} onChange={(v) => updateCompose({ to: v[0] ?? "", additionalTo: v.slice(1), cc: compose.cc.filter((id) => !v.includes(id)) })} exclude={compose.cc} />
+        <RecipientPicker label="To" invalid={attemptedSend && !hasPrimaryRecipient(compose.to)} value={[...(compose.to ? [compose.to] : []), ...(compose.additionalTo ?? [])]} onChange={(v) => updateCompose({ to: v[0] ?? "", additionalTo: v.slice(1), cc: compose.cc.filter((id) => !v.includes(id)) })} exclude={compose.cc} />
         <RecipientPicker label="Cc" value={compose.cc} onChange={(v) => updateCompose({ cc: v })} exclude={[...(compose.to ? [compose.to] : []), ...(compose.additionalTo ?? [])]} />
         <div className="flex h-10 shrink-0 items-center gap-1.5 border-b sm:gap-2">
           <Input
@@ -297,10 +298,9 @@ export function Composer({ inline }: { inline?: boolean }) {
           <TooltipContent>Attach files (or paste or drop here)</TooltipContent>
         </Tooltip>
         <span className="hidden text-xs text-muted-foreground sm:inline">{compose.body.length} chars · draft saved</span>
-        {!hasPrimaryRecipient(compose.to) && <span className="ml-auto text-xs text-muted-foreground">Choose a To recipient to send.</span>}
         <Tooltip>
           <TooltipTrigger
-            render={<Button className={cn(hasPrimaryRecipient(compose.to) && "ml-auto")} aria-label="Send" disabled={sending || !hasPrimaryRecipient(compose.to)} onClick={() => void send()} />}
+            render={<Button className="ml-auto" aria-label="Send" disabled={sending} onClick={() => { if (!hasPrimaryRecipient(compose.to)) setAttemptedSend(true); else void send(); }} />}
           >
             {sending ? <Loader2 className="animate-spin" /> : <Send />} Send
           </TooltipTrigger>

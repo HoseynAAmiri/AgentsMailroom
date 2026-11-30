@@ -16,8 +16,8 @@ export function useAddressable() {
   );
 }
 
-export function RecipientPicker({ label, value, onChange, exclude = [] }: {
-  label: string; value: string[]; onChange: (v: string[]) => void; exclude?: string[]; multiple?: boolean;
+export function RecipientPicker({ label, value, onChange, exclude = [], invalid = false }: {
+  label: string; value: string[]; onChange: (v: string[]) => void; exclude?: string[]; multiple?: boolean; invalid?: boolean;
 }) {
   const { agents, lastActivity, activityNow } = useMailroom();
   const all = useAddressable();
@@ -35,7 +35,7 @@ export function RecipientPicker({ label, value, onChange, exclude = [] }: {
     `${a.id} ${a.name} ${a.role ?? ""}`.toLowerCase().includes(query.replace(/^@/, "").toLowerCase()));
   const choose = (id: string) => { onChange([...value, id]); setQuery(""); setIndex(0); setOpen(false); };
   return (
-    <div className="relative flex h-10 shrink-0 items-center gap-2 border-b px-1">
+    <div className={cn("relative flex h-10 shrink-0 items-center gap-2 border-b px-1", invalid && "border-destructive bg-destructive/10 ring-1 ring-inset ring-destructive")}>
       <span className="w-8 shrink-0 text-sm text-muted-foreground">{label}</span>
       <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {value.map((id) => {
@@ -49,7 +49,7 @@ export function RecipientPicker({ label, value, onChange, exclude = [] }: {
             </span>
           </Tip>;
         })}
-        <input aria-label={`${label} recipients`} role="combobox" aria-controls={listId} aria-expanded={open} aria-autocomplete="list" value={query}
+        <input aria-label={`${label} recipients`} aria-invalid={invalid || undefined} role="combobox" aria-controls={listId} aria-expanded={open} aria-autocomplete="list" value={query}
           placeholder={value.length ? "Add agent" : "Type an agent ID or name"}
           onClick={() => setOpen(true)} onBlur={() => setOpen(false)}
           onChange={(e) => { setQuery(e.target.value); setIndex(0); setOpen(true); }}
