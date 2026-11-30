@@ -42,9 +42,9 @@ export function RecipientPicker({ label, value, onChange, exclude = [] }: {
           const a = agents.get(id);
           const gone = !all.some((o) => o.id === id);
           return <Tip key={id} label={gone ? "Retired or ended — the bus will refuse this message" : id} side="bottom">
-            <span className={cn("inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border bg-accent/60 pr-1 pl-0.5 text-xs", gone && "border-destructive/50 bg-destructive/10 text-destructive")}>
+            <span className={cn("inline-flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border bg-accent/60 pr-1 pl-0.5 text-xs", gone && "border-destructive/50 bg-destructive/10 text-destructive")}>
               <AgentAvatar id={id} size="xs" agent={a} showState /><span className="font-medium">{id}</span>
-              {a?.name && a.name !== id && <span className="text-muted-foreground">{a.name}</span>}
+              {a?.name && a.name !== id && <span className="max-w-20 truncate text-muted-foreground">{a.name}</span>}
               <button type="button" aria-label={`Remove ${id}`} onClick={() => onChange(value.filter((v) => v !== id))} className="rounded-full p-0.5 hover:bg-muted"><X className="size-3" /></button>
             </span>
           </Tip>;
@@ -54,7 +54,7 @@ export function RecipientPicker({ label, value, onChange, exclude = [] }: {
           onClick={() => setOpen(true)} onBlur={() => setOpen(false)}
           onChange={(e) => { setQuery(e.target.value); setIndex(0); setOpen(true); }}
           onKeyDown={(e) => {
-            if (e.key === "ArrowDown") { e.preventDefault(); setOpen(true); setIndex((i) => Math.min(i + 1, options.length - 1)); }
+            if (e.key === "ArrowDown") { e.preventDefault(); setOpen(true); setIndex((i) => open ? Math.min(i + 1, options.length - 1) : 0); }
             if (e.key === "ArrowUp") { e.preventDefault(); setIndex((i) => Math.max(0, i - 1)); }
             if (e.key === "Enter" && open && options[index]) { e.preventDefault(); choose(options[index].id); }
             if (e.key === "Escape" && open) { e.preventDefault(); e.stopPropagation(); setOpen(false); }
