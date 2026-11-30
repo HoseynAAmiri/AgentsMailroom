@@ -295,9 +295,6 @@ export function GoalsSkeleton({
     >
       <header data-skeleton-header="goals" className="flex shrink-0 flex-wrap items-center gap-1.5 border-b px-3 py-2 sm:px-5">
         <Bone className="h-8 w-28 rounded-md" />
-        <Bone className="h-8 w-20 rounded-md" />
-        <Bone className="h-8 w-16 rounded-md" />
-        <Bone className="h-8 w-16 rounded-md" />
         <Bone className="size-8 rounded-md" />
         <Bone className="ml-auto h-3 w-24 rounded-full" />
         {includeHeader && <Bone className="h-8 w-20 rounded-md" />}

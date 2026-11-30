@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { ArrowDown, ArrowUp, ArrowUpToLine, ChevronRight, CircleCheck, Columns3, FileText, FolderOpen, Link2, MessageSquare, MoreHorizontal, Plus, Tag, Upload, SlidersHorizontal, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpToLine, ChevronRight, ChevronDown, CircleCheck, Columns3, FileText, FolderOpen, Link2, MessageSquare, MoreHorizontal, Plus, Tag, Upload, SlidersHorizontal, X } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -12,7 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuCheckboxItem, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { emptyGoalFilters, matchesGoalFilters, type GoalFilters, type GoalFilterKey } from "@/lib/goal-filters";
@@ -102,16 +102,13 @@ const pageSize = 30;
 const stateOptions = Object.entries(GOAL_STATE_STYLE).map(([value, { label }]) => ({ value, label }));
 const stageOptions = ["Unstaged", ...TASK_STAGES.filter((value) => value !== "Inbox" && value !== "Assign")].map((value) => ({ value, label: value }));
 const priorities = ["high", "normal", "low"].map((value) => ({ value, label: value[0].toUpperCase() + value.slice(1) }));
-const ACTIVE_FILTER_OUTLINE = "border-primary bg-primary/15 font-medium text-foreground ring-1 ring-primary/40";
-
 function FilterChoices({ label, options, selected, onToggle }: { label: string; options: SearchOption[]; selected: string[]; onToggle: (value: string) => void }) {
-  const [query, setQuery] = useState("");
-  const shown = options.filter((option) => option.label.toLowerCase().includes(query.toLowerCase()));
-  return <fieldset className="min-w-0 rounded-md border p-2"><legend className="px-1 text-xs font-medium">{label}</legend>
-    <Input aria-label={`Find ${label.toLowerCase()}`} placeholder={`Find ${label.toLowerCase()}…`} value={query} onChange={(e) => setQuery(e.target.value)} className="h-8" />
-    <div className="flex flex-wrap gap-1 py-1">{selected.map((value) => <button type="button" key={value} onClick={() => onToggle(value)} aria-label={`Remove ${label} ${value}`} className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-1 text-xs">{options.find((o) => o.value === value)?.label ?? value}<X className="size-3" /></button>)}</div>
-    <div className="max-h-28 overflow-y-auto">{shown.map((option) => <label key={option.value} className="flex min-h-8 items-center gap-2 text-sm"><input type="checkbox" checked={selected.includes(option.value)} onChange={() => onToggle(option.value)} /> <span className="truncate">{option.label}</span></label>)}</div>
-  </fieldset>;
+  return <DropdownMenu>
+    <DropdownMenuTrigger render={<Button type="button" variant="outline" className="w-full justify-between" aria-label={`${label} filter, ${selected.length} selected`}><span>{label}{selected.length > 0 ? ` (${selected.length})` : ""}</span><ChevronDown className="size-4" /></Button>} />
+    <DropdownMenuContent align="start" className="max-h-64 w-[min(22rem,calc(100dvw-2rem))] overflow-y-auto">
+      {options.map((option) => <DropdownMenuCheckboxItem key={option.value} checked={selected.includes(option.value)} onCheckedChange={() => onToggle(option.value)}><span className="truncate">{option.label}</span></DropdownMenuCheckboxItem>)}
+    </DropdownMenuContent>
+  </DropdownMenu>;
 }
 
 function TaskProgressBar({
@@ -392,9 +389,6 @@ export function GoalsView() {
   const decisionRows = rows.filter((row) => !!row.decision);
   const readyRows = rows.filter(isTaskReadyNext);
   const activeRows = rows.filter(isTaskInProgress);
-  const totalDecisions = useMemo(() => data?.tasks.filter((row) => !!row.decision).length ?? 0, [data?.tasks]);
-  const totalReady = useMemo(() => data?.tasks.filter((row) => isTaskReadyNext(row)).length ?? 0, [data?.tasks]);
-  const totalActive = useMemo(() => data?.tasks.filter((row) => isTaskInProgress(row)).length ?? 0, [data?.tasks]);
   const people = useMemo(() => [...new Set(["user", ...agents.keys(), ...(data?.tasks.map((row) => row.owner).filter(Boolean) ?? [])])],
     [agents, data?.tasks]);
   const goalOptions = useMemo(() => data?.goals.map((row) => ({ value: row.id, label: `${row.id} · ${plainTaskTitle(row.title)}` })) ?? [], [data?.goals]);
@@ -569,11 +563,11 @@ export function GoalsView() {
             <ToggleGroupItem value="goals" aria-label="List">List</ToggleGroupItem>
             <ToggleGroupItem value="board" aria-label="Board">Board</ToggleGroupItem>
           </ToggleGroup>
-          {([["decisions", "Decisions", totalDecisions], ["ready", "Ready", totalReady], ["active", "Active", totalActive]] as const).map(([key, label, count]) => <Button key={key} size="xs" type="button" variant={quick.includes(key) ? "outline" : "ghost"} aria-pressed={quick.includes(key)} className={cn("h-8 gap-1", quick.includes(key) && ACTIVE_FILTER_OUTLINE)} onClick={() => setPrefs({ quick: quick.includes(key) ? quick.filter((v) => v !== key) : [...quick, key] })}>{label} <Badge variant="outline" className="px-1">{count}</Badge></Button>)}
           <Popover><PopoverTrigger render={<Button size="icon-sm" variant="outline" aria-label={`Task filters, ${Object.values(filters).flat().length + quick.length} selected`}><SlidersHorizontal />{Object.values(filters).flat().length + quick.length > 0 && <Badge className="px-1">{Object.values(filters).flat().length + quick.length}</Badge>}</Button>} />
-            <PopoverContent align="start" className="w-[min(32rem,calc(100dvw-1rem))] max-h-[min(75dvh,40rem)] overflow-y-auto">
+            <PopoverContent align="start" className="w-[min(20rem,calc(100dvw-1rem))] max-h-[min(75dvh,40rem)] space-y-2 overflow-y-auto">
               <div className="flex items-center justify-between"><strong>Task filters</strong><Button type="button" size="xs" variant="ghost" onClick={clearViewFilters}>Clear all</Button></div>
-              <div className="grid gap-2 sm:grid-cols-2">
+              <div className="grid gap-2">
+                <FilterChoices label="Quick filters" options={[{value:"decisions",label:"Decisions"},{value:"ready",label:"Ready"},{value:"active",label:"Active"}]} selected={quick} onToggle={(key) => setPrefs({ quick: quick.includes(key) ? quick.filter((v) => v !== key) : [...quick, key] })} />
                 {([['goals', 'Goal', goalOptions], ['states', 'State', stateOptions], ['stages', 'Stage', [...stageOptions, {value:'-',label:'No stage / malformed'}]], ['owners', 'Owner', [{value:'-',label:'Unassigned'}, ...personOptions]], ['priorities', 'Priority', priorities]] as [GoalFilterKey, string, SearchOption[]][]).map(([key,label,options]) => <FilterChoices key={key} label={label} options={options} selected={filters[key]} onToggle={(value) => changeFilter(key,value)} />)}
               </div>
             </PopoverContent>
