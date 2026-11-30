@@ -13,8 +13,10 @@ import { Badge } from "@/components/ui/badge";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { RecipientPicker } from "./recipient-picker";
-import { RefChip } from "./bits";
+import { RecipientPicker, useAddressable } from "./recipient-picker";
+import { AgentAvatar, CliIcon, RefChip } from "./bits";
+import { effectiveState } from "@/lib/format";
+import { mentionAt } from "@/lib/compose-recipients";
 import { useMailroom } from "./context";
 
 const MODE_LABEL = { new: "New message", reply: "Reply", replyAll: "Reply all", forward: "Forward" } as const;
@@ -34,7 +36,10 @@ function uploadFileName(f: File): string {
 }
 
 export function Composer({ inline }: { inline?: boolean }) {
-  const { compose, updateCompose, discardCompose, saveDraft, send, sending } = useMailroom();
+  const { compose, updateCompose, discardCompose, saveDraft, send, sending, lastActivity, activityNow } = useMailroom();
+  const mentionAgents = useAddressable();
+  const [mention, setMention] = useState<{start: number; end: number; query: string} | null>(null);
+  const [mentionIndex, setMentionIndex] = useState(0);
   const [confirmClose, setConfirmClose] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -84,6 +89,23 @@ export function Composer({ inline }: { inline?: boolean }) {
     }
   };
 
+  const mentionOptions = mention ? mentionAgents.filter((a) =>
+    `${a.id} ${a.name} ${a.role ?? ""}`.toLowerCase().includes(mention.query.toLowerCase())) : [];
+  const chooseMention = (id: string) => {
+    if (!mention) return;
+    const before = compose.body.slice(0, mention.start);
+    const after = compose.body.slice(mention.end);
+    const insertion = `@${id} `;
+    const alreadyAddressed = [compose.to, ...(compose.additionalTo ?? []), ...compose.cc].includes(id);
+    updateCompose({ body: before + insertion + after, cc: alreadyAddressed ? compose.cc : [...compose.cc, id] });
+    setMention(null);
+    requestAnimationFrame(() => { bodyRef.current?.focus(); bodyRef.current?.setSelectionRange(before.length + insertion.length, before.length + insertion.length); });
+  };
+  const trackMention = (value: string, cursor: number) => {
+    setMention(mentionAt(value, cursor));
+    setMentionIndex(0);
+  };
+
   const Icon = MODE_ICON[compose.mode];
 
   return (
@@ -130,8 +152,9 @@ export function Composer({ inline }: { inline?: boolean }) {
         </Button>
       </div>
       <div className="px-3">
-        <RecipientPicker label="To" value={compose.to ? [compose.to] : []} onChange={(v) => updateCompose({ to: v[v.length - 1] ?? "" })} />
-        <RecipientPicker label="Cc" value={compose.cc} onChange={(v) => updateCompose({ cc: v })} multiple exclude={compose.to ? [compose.to] : []} />
+        <RecipientPicker label="To" value={[...(compose.to ? [compose.to] : []), ...(compose.additionalTo ?? [])]} onChange={(v) => updateCompose({ to: v[0] ?? "", additionalTo: v.slice(1), cc: compose.cc.filter((id) => !v.includes(id)) })} exclude={compose.cc} />
+        {(compose.additionalTo ?? []).length > 0 && <p className="py-1 text-xs text-muted-foreground">Additional To recipients are delivered as Cc by the message bus.</p>}
+        <RecipientPicker label="Cc" value={compose.cc} onChange={(v) => updateCompose({ cc: v })} exclude={[...(compose.to ? [compose.to] : []), ...(compose.additionalTo ?? [])]} />
         <div className="flex items-center gap-1.5 border-b py-1 sm:gap-2">
           <Input
             value={compose.subject}
@@ -170,10 +193,22 @@ export function Composer({ inline }: { inline?: boolean }) {
           </Popover>
         </div>
       </div>
+      <div className={cn("relative flex flex-col", !inline && "min-h-0 flex-1")}>
       <Textarea
         ref={bodyRef}
         value={compose.body}
-        onChange={(e) => updateCompose({ body: e.target.value })}
+        onChange={(e) => { updateCompose({ body: e.target.value }); trackMention(e.target.value, e.target.selectionStart); }}
+        onClick={(e) => trackMention(e.currentTarget.value, e.currentTarget.selectionStart)}
+        onKeyDown={(e) => {
+          if (!mention) return;
+          if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setMention(null); return; }
+          if (!mentionOptions.length) return;
+          if (e.key === "ArrowDown") { e.preventDefault(); setMentionIndex((i) => Math.min(i + 1, mentionOptions.length - 1)); }
+          if (e.key === "ArrowUp") { e.preventDefault(); setMentionIndex((i) => Math.max(0, i - 1)); }
+          if (e.key === "Enter" && !e.ctrlKey && !e.metaKey) { e.preventDefault(); e.stopPropagation(); chooseMention(mentionOptions[mentionIndex]?.id ?? mentionOptions[0].id); }
+        }}
+        onBlur={() => setMention(null)}
+        onKeyUp={(e) => { if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) trackMention(e.currentTarget.value, e.currentTarget.selectionStart); }}
         onPaste={(e) => {
           if (e.clipboardData.files.length) {
             e.preventDefault();
@@ -186,6 +221,14 @@ export function Composer({ inline }: { inline?: boolean }) {
           inline ? "min-h-40" : "min-h-0 flex-1",
         )}
       />
+      {mention && mentionOptions.length > 0 && <div role="listbox" aria-label="Mention an agent" className="absolute bottom-2 left-3 z-50 max-h-72 w-[min(22rem,calc(100dvw-2rem))] overflow-y-auto rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {mentionOptions.map((a, i) => <button type="button" role="option" aria-selected={i === mentionIndex} key={a.id}
+          onPointerDown={(e) => e.preventDefault()} onMouseEnter={() => setMentionIndex(i)} onClick={() => chooseMention(a.id)}
+          className={cn("flex w-full items-center gap-2 rounded-md px-2 py-2 text-left", i === mentionIndex && "bg-accent")}>
+          <AgentAvatar id={a.id} agent={a} size="sm" showState /><span className="min-w-0 flex-1"><span className="flex items-center gap-1.5 text-sm"><span className="font-medium">{a.id}</span><span className="truncate text-muted-foreground">{a.name}</span><CliIcon cli={a.cli} className="text-muted-foreground" /></span><span className="block truncate text-xs text-muted-foreground">{a.role} · {effectiveState(a, lastActivity.get(a.id), activityNow)}</span></span>
+        </button>)}
+      </div>}
+      </div>
       {compose.refs.length > 0 && (
         <div className="flex flex-wrap gap-1.5 px-4 pb-2">
           {compose.refs.map((r, idx) => {

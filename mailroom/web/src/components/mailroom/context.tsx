@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { api, type OutgoingMessage } from "@/lib/api";
+import { deliveryCc } from "@/lib/compose-recipients";
 import { useBus, useLocalStorage, useNow, type RefreshOptions } from "@/hooks/use-bus";
 import { pushBack, useBackLayer, useHistoryRoot } from "@/hooks/use-back-layer";
 import {
@@ -27,6 +28,7 @@ export type ComposeMode = "new" | "reply" | "replyAll" | "forward";
 export interface ComposeDraft {
   mode: ComposeMode;
   to: string;
+  additionalTo?: string[];
   cc: string[];
   subject: string;
   taskId: string;
@@ -110,7 +112,8 @@ export function useMailroom(): Ctx {
 
 const EMPTY_DRAFT: ComposeDraft = {
   mode: "new",
-  to: "a1",
+  to: "",
+  additionalTo: [],
   cc: [],
   subject: "",
   taskId: "",
@@ -434,7 +437,7 @@ export function MailroomProvider({ children }: { children: ReactNode }) {
     try {
       const msg: OutgoingMessage = {
         to: compose.to,
-        cc: compose.cc.filter((c) => c !== compose.to),
+        cc: deliveryCc(compose.to, compose.additionalTo ?? [], compose.cc),
         subject: compose.subject.trim() || null,
         task_id: compose.taskId.trim() || null,
         in_reply_to: compose.inReplyTo,
