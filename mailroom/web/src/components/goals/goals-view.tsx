@@ -257,6 +257,7 @@ function TaskRowCard({
           )}
           <PriorityFlagControl
             task={task}
+            compact
             admin={admin}
             disabled={busy}
             onChangePriority={onChangePriority}
