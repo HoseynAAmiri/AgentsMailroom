@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { Download, ExternalLink, File as FileIcon, Loader2, Maximize, Minus, Plus, WrapText, X } from "lucide-react";
+import { Check, ChevronDown, Download, ExternalLink, File as FileIcon, Loader2, Maximize, Minus, Plus, WrapText, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ago, fullTime } from "@/lib/format";
 import { attachmentDownloadHref, fileExtension, fileKind, type FileKind } from "@/lib/api";
@@ -15,10 +15,21 @@ import {
   computeImagePinchTransform,
 } from "@/lib/pinch";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuShortcut,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { ZOOM_MENU_PRESETS, isFitZoom, steppedPercent, zoomForPercent, zoomPercent } from "@/lib/zoom";
 import { useMailroom, type ViewedFile } from "@/components/mailroom/context";
 
 const MIN_ZOOM = 0.25;
-const MAX_ZOOM = 8;
+const MAX_ZOOM = 16;
 const clamp = (z: number) => clampZoom(z, MIN_ZOOM, MAX_ZOOM);
 
 type PinchAnchor =
@@ -196,8 +207,21 @@ function usePinchZoom(
 // ---------------------------------------------------------------- image
 
 /** Pan and zoom with mouse (wheel, drag, double-click) and touch (pinch, drag, double-tap). */
-function ImageView({ src, zoom, setZoom, fitKey }: { src: string; zoom: number; setZoom: (z: number) => void; fitKey: number }) {
+function ImageView({
+  src,
+  zoom,
+  setZoom,
+  fitKey,
+  onFitRatio,
+}: {
+  src: string;
+  zoom: number;
+  setZoom: (z: number) => void;
+  fitKey: number;
+  onFitRatio: (r: number) => void;
+}) {
   const boxRef = useRef<HTMLDivElement>(null);
+  const imgRef = useRef<HTMLImageElement>(null);
   const [panState, setPanState] = useState({ fitKey, x: 0, y: 0 });
   const pan = panState.fitKey === fitKey ? { x: panState.x, y: panState.y } : { x: 0, y: 0 };
   const [loaded, setLoaded] = useState(false);
@@ -317,12 +341,27 @@ function ImageView({ src, zoom, setZoom, fitKey }: { src: string; zoom: number; 
     };
   }, [setZoom, zoomAt]);
 
+  // fit ratio = width at fit (object-contain, never upscaled) / natural width; layout size ignores the CSS transform
+  useEffect(() => {
+    const box = boxRef.current;
+    const img = imgRef.current;
+    if (!box || !img || !loaded) return;
+    const report = () => {
+      if (img.naturalWidth > 0 && img.offsetWidth > 0) onFitRatio(img.offsetWidth / img.naturalWidth);
+    };
+    report();
+    const ro = new ResizeObserver(report);
+    ro.observe(box);
+    return () => ro.disconnect();
+  }, [loaded, onFitRatio]);
+
   return (
     <div ref={boxRef} className="relative h-full w-full cursor-grab touch-none overflow-hidden select-none active:cursor-grabbing">
       {!loaded && !failed && <Centered><Loader2 className="size-6 animate-spin text-muted-foreground" /></Centered>}
       {failed && <Centered>Could not load the image.</Centered>}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
+        ref={imgRef}
         src={src}
         alt=""
         draggable={false}
@@ -376,7 +415,7 @@ function PdfPage({ doc, n, width, zoom }: { doc: PdfDoc; n: number; width: numbe
   return <canvas ref={canvasRef} className="mx-auto block bg-white shadow-md" style={{ width: w, height: w * aspect }} />;
 }
 
-function PdfView({ src, zoom, setZoom }: { src: string; zoom: number; setZoom: (z: number) => void }) {
+function PdfView({ src, zoom, setZoom, onFitRatio }: { src: string; zoom: number; setZoom: (z: number) => void; onFitRatio: (r: number) => void }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [doc, setDoc] = useState<PdfDoc | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -406,10 +445,25 @@ function PdfView({ src, zoom, setZoom }: { src: string; zoom: number; setZoom: (
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => setWidth(Math.min(el.clientWidth - 24, 1000)));
+    // fit = the page fills the viewer width (minus the p-3 padding)
+    const ro = new ResizeObserver(() => setWidth(Math.max(el.clientWidth - 24, 0)));
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+
+  // fit ratio = fitted page width / page width at actual size (PDF points at 96 dpi, as in desktop viewers)
+  useEffect(() => {
+    if (!doc || !width) return;
+    let dead = false;
+    void doc.getPage(1).then((page) => {
+      if (dead) return;
+      const natural = page.getViewport({ scale: 1 }).width * (96 / 72);
+      if (natural > 0) onFitRatio(width / natural);
+    });
+    return () => {
+      dead = true;
+    };
+  }, [doc, width, onFitRatio]);
 
   return (
     <div ref={scrollRef} className="h-full overflow-auto bg-muted/40 p-3 [touch-action:pan-x_pan-y]">
@@ -603,36 +657,73 @@ function Centered({ children }: { children: ReactNode }) {
 
 // ---------------------------------------------------------------- dialog
 
+/** Toolbar button size: 40 px on phones and touch screens, compact with a mouse on wider screens. */
+const TOOL = "size-10 sm:size-8 touch:size-10";
+
 function FileViewerBody({ viewing }: { viewing: ViewedFile }) {
   const [zoom, setZoom] = useState(1);
   const [fitKey, setFitKey] = useState(0);
+  // size at fit / actual size, reported by the image and PDF views; text has no separate fit size
+  const [fitRatio, setFitRatio] = useState(1);
   const [wrap, setWrap] = useState(true);
   const [raw, setRaw] = useState(false);
 
   const name = viewing.path.split("/").filter(Boolean).pop() || viewing.path;
   const kind = fileKind(name);
-  const step = (k: number) => setZoom((z) => clamp(Math.round(z * k * 100) / 100));
-  const reset = () => {
+  const ratio = kind === "image" || kind === "pdf" ? fitRatio : 1;
+  const percent = zoomPercent(zoom, ratio);
+  const atFit = isFitZoom(zoom);
+  const fitLabel = kind === "image" ? "Fit to screen" : "Fit to width";
+
+  const onFitRatio = useCallback((r: number) => {
+    if (Number.isFinite(r) && r > 0) setFitRatio((old) => (Math.abs(old - r) > 1e-4 ? r : old));
+  }, []);
+
+  // keep the latest values for the keyboard handler without re-binding it
+  const live = useRef({ zoom, ratio, kind });
+  useEffect(() => {
+    live.current = { zoom, ratio, kind };
+  });
+
+  const setPercent = useCallback((p: number) => setZoom(clamp(zoomForPercent(p, live.current.ratio))), []);
+  const step = useCallback(
+    (dir: 1 | -1) => setPercent(steppedPercent(zoomPercent(live.current.zoom, live.current.ratio), dir)),
+    [setPercent],
+  );
+  /** Fit: the page fills the viewer width (images: the whole image fits); also re-centres the image. */
+  const fit = useCallback(() => {
     setZoom(1);
     setFitKey((n) => n + 1);
-  };
+    if (live.current.kind !== "image" && live.current.kind !== "pdf") setWrap(true);
+  }, []);
+  /** Actual size: 100 % (one image pixel per CSS pixel; PDF at 96 dpi; text at the base font size). */
+  const actual = useCallback(() => {
+    setPercent(100);
+    setFitKey((n) => n + 1);
+  }, [setPercent]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.key === "+" || e.key === "=") step(1.25);
-      else if (e.key === "-") step(0.8);
-      else if (e.key === "0") reset();
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA") return;
+      if (e.key === "+" || e.key === "=") step(1);
+      else if (e.key === "-") step(-1);
+      else if (e.key === "0") fit();
+      else if (e.key === "1") actual();
       else return;
       e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [step, fit, actual]);
+
+  const zoomable = kind !== "binary" && kind !== "audio" && kind !== "video";
 
   return (
     <>
-      <div className="flex shrink-0 items-center gap-1 border-b px-2 py-1.5 pt-[max(0.375rem,env(safe-area-inset-top))] sm:px-3">
+      {/* Phone: title and close on the first row, tools on a second row. Wider: one row. */}
+      <div className="flex shrink-0 flex-wrap items-center gap-x-1 gap-y-1 border-b px-2 py-1.5 pt-[max(0.375rem,env(safe-area-inset-top))] sm:flex-nowrap sm:px-3">
         <div className="min-w-0 flex-1 px-1">
           <DialogPrimitive.Title className="truncate text-sm font-semibold">{name}</DialogPrimitive.Title>
           <p className="truncate font-mono text-[11px] text-muted-foreground" title={viewing.path}>
@@ -640,49 +731,88 @@ function FileViewerBody({ viewing }: { viewing: ViewedFile }) {
           </p>
           {viewing.modified && <p className="text-[11px] text-muted-foreground sm:hidden" title={fullTime(viewing.modified)}>Updated {ago(viewing.modified)}</p>}
         </div>
-        {kind === "markdown" || kind === "json" ? (
-          <Button variant="ghost" size="sm" onClick={() => setRaw((r) => !r)} className={cn(raw && "tool-active")}>
-            Raw
-          </Button>
-        ) : null}
-        {(kind === "text" || kind === "json" || (kind === "markdown" && raw)) && (
-          <Button variant="ghost" size="icon-sm" aria-label="Wrap lines" title="Wrap lines" onClick={() => setWrap((w) => !w)} className={cn("hidden sm:inline-flex", wrap && "tool-active")}>
-            <WrapText />
-          </Button>
-        )}
-        {kind !== "binary" && kind !== "audio" && kind !== "video" && (
-          <>
-            <div className="flex items-center rounded-lg border">
-              <Button variant="ghost" size="icon-sm" aria-label="Zoom out" onClick={() => step(0.8)}>
-                <Minus />
-              </Button>
-              <button type="button" onClick={reset} title="Reset zoom" className="w-11 text-center font-mono text-[11px] tabular-nums text-muted-foreground hover:text-foreground">
-                {Math.round(zoom * 100)}%
-              </button>
-              <Button variant="ghost" size="icon-sm" aria-label="Zoom in" onClick={() => step(1.25)}>
-                <Plus />
-              </Button>
-            </div>
-            <Button variant="ghost" size="icon-sm" aria-label="Fit" title="Fit" onClick={reset} className="hidden sm:inline-flex">
-              <Maximize />
+        <div className="order-last flex w-full items-center justify-end gap-1 sm:order-none sm:w-auto" data-viewer-tools>
+          {kind === "markdown" || kind === "json" ? (
+            <Button variant="ghost" size="sm" onClick={() => setRaw((r) => !r)} className={cn("h-10 px-3 sm:h-8 touch:h-10", raw && "tool-active")}>
+              Raw
             </Button>
-          </>
-        )}
-        <Button variant="ghost" size="icon-sm" aria-label="Open in new tab" title="Open in new tab" render={<a href={viewing.href} target="_blank" rel="noopener" />} nativeButton={false}>
-          <ExternalLink />
-        </Button>
-        <Button variant="ghost" size="icon-sm" aria-label="Download" title="Download" render={<a href={attachmentDownloadHref(viewing.href)} download={name} />} nativeButton={false} className="hidden sm:inline-flex">
-          <Download />
-        </Button>
-        <DialogPrimitive.Close render={<Button variant="ghost" size="icon-sm" aria-label="Close" />}>
+          ) : null}
+          {(kind === "text" || kind === "json" || (kind === "markdown" && raw)) && (
+            <Button variant="ghost" size="icon" aria-label="Wrap lines" title="Wrap lines" aria-pressed={wrap} onClick={() => setWrap((w) => !w)} className={cn(TOOL, wrap && "tool-active")}>
+              <WrapText />
+            </Button>
+          )}
+          {zoomable && (
+            <>
+              <div className="flex items-center rounded-lg border" role="group" aria-label="Zoom">
+                <Button variant="ghost" size="icon" aria-label="Zoom out" title="Zoom out (-)" onClick={() => step(-1)} className={TOOL}>
+                  <Minus />
+                </Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    render={
+                      <Button
+                        variant="ghost"
+                        aria-label={`Zoom ${percent}%. Choose a zoom level`}
+                        title="Choose a zoom level"
+                        data-zoom-percent={percent}
+                        className="h-10 min-w-[4.25rem] gap-0.5 px-1.5 font-mono text-xs tabular-nums sm:h-8 touch:h-10"
+                      >
+                        {percent}%
+                        <ChevronDown className="size-3 opacity-60" aria-hidden="true" />
+                      </Button>
+                    }
+                  />
+                  <DropdownMenuContent align="center" className="w-48">
+                    <DropdownMenuGroup>
+                      <DropdownMenuLabel className="text-[11px]">Zoom</DropdownMenuLabel>
+                      <DropdownMenuItem onClick={fit} className="min-h-10 sm:min-h-8 touch:min-h-10" data-zoom-option="fit">
+                        <Maximize aria-hidden="true" />
+                        <span className="flex-1">{fitLabel}</span>
+                        {atFit ? <Check className="size-3.5" aria-hidden="true" /> : <DropdownMenuShortcut>0</DropdownMenuShortcut>}
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onClick={actual} className="min-h-10 sm:min-h-8 touch:min-h-10" data-zoom-option="actual">
+                        <span className="w-4 text-center font-mono text-[10px]" aria-hidden="true">1:1</span>
+                        <span className="flex-1">Actual size</span>
+                        {percent === 100 ? <Check className="size-3.5" aria-hidden="true" /> : <DropdownMenuShortcut>1</DropdownMenuShortcut>}
+                      </DropdownMenuItem>
+                    </DropdownMenuGroup>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuGroup>
+                      {ZOOM_MENU_PRESETS.map((p) => (
+                        <DropdownMenuItem key={p} onClick={() => setPercent(p)} className="min-h-10 font-mono tabular-nums sm:min-h-8 touch:min-h-10" data-zoom-option={p}>
+                          <span className="flex-1 pl-5">{p}%</span>
+                          {percent === p && <Check className="size-3.5" aria-hidden="true" />}
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuGroup>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+                <Button variant="ghost" size="icon" aria-label="Zoom in" title="Zoom in (+)" onClick={() => step(1)} className={TOOL}>
+                  <Plus />
+                </Button>
+              </div>
+              <Button variant="ghost" size="icon" aria-label={fitLabel} title={`${fitLabel} (0)`} aria-pressed={atFit} onClick={fit} className={cn(TOOL, atFit && "tool-active")}>
+                <Maximize />
+              </Button>
+            </>
+          )}
+          <Button variant="ghost" size="icon" aria-label="Open in new tab" title="Open in new tab" render={<a href={viewing.href} target="_blank" rel="noopener" />} nativeButton={false} className={TOOL}>
+            <ExternalLink />
+          </Button>
+          <Button variant="ghost" size="icon" aria-label="Download" title="Download" render={<a href={attachmentDownloadHref(viewing.href)} download={name} />} nativeButton={false} className={cn(TOOL, "hidden sm:inline-flex")}>
+            <Download />
+          </Button>
+        </div>
+        <DialogPrimitive.Close render={<Button variant="ghost" size="icon" aria-label="Close" className={TOOL} />}>
           <X />
         </DialogPrimitive.Close>
       </div>
       <div className="min-h-0 flex-1 pb-[env(safe-area-inset-bottom)]">
         {kind === "image" ? (
-          <ImageView src={viewing.href} zoom={zoom} setZoom={setZoom} fitKey={fitKey} />
+          <ImageView src={viewing.href} zoom={zoom} setZoom={setZoom} fitKey={fitKey} onFitRatio={onFitRatio} />
         ) : kind === "pdf" ? (
-          <PdfView src={viewing.href} zoom={zoom} setZoom={setZoom} />
+          <PdfView src={viewing.href} zoom={zoom} setZoom={setZoom} onFitRatio={onFitRatio} />
         ) : kind === "audio" ? (
           <AudioView src={viewing.href} />
         ) : kind === "video" ? (
