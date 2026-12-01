@@ -140,10 +140,13 @@ export function StageBadge({
 
 const PRIORITY_LEVELS: readonly TaskPriority[] = ["high", "normal", "low"];
 
-export function PriorityFlag({ priority }: { priority?: TaskPriority | string | null }) {
+export function PriorityFlag({ priority, compact = false }: { priority?: TaskPriority | string | null; compact?: boolean }) {
   const raw = (priority ?? "normal").toLowerCase();
   const key: TaskPriority = raw === "high" || raw === "low" ? raw : "normal";
   const style = PRIORITY_STYLE[key];
+  if (compact) {
+    return <HoverTip label={`Priority: ${style.label}`}><span data-task-priority={key}><Flag className={cn("size-3 fill-current", style.dotCls)} aria-label={`Priority: ${style.label}`} /></span></HoverTip>;
+  }
   return (
     <HoverTip label={`Priority: ${style.label}`}>
       <Badge
@@ -176,7 +179,7 @@ export function PriorityFlagControl({
   onChangePriority?: (taskId: string, priority: TaskPriority) => void;
 }) {
   if (!admin || !onChangePriority) {
-    return <PriorityFlag priority={task.priority} />;
+    return <PriorityFlag priority={task.priority} compact={compact} />;
   }
   const raw = (task.priority ?? "normal").toLowerCase();
   const current: TaskPriority = raw === "high" || raw === "low" ? raw : "normal";
@@ -190,21 +193,20 @@ export function PriorityFlagControl({
           <Button
             type="button"
             size="xs"
-            variant="outline"
+            variant={compact ? "ghost" : "outline"}
             disabled={disabled}
             data-priority-control={task.id}
             data-task-priority={current}
             aria-label={`Priority for ${task.id}: ${style.label}. Change priority`}
             className={cn(
               compact
-                ? "h-5 cursor-pointer gap-0.5 rounded px-1.5 text-[10px] font-medium transition-[filter,box-shadow] hover:brightness-95 dark:hover:brightness-110 touch:h-7"
+                ? "h-5 w-5 cursor-pointer border-0 bg-transparent p-0 shadow-none hover:bg-transparent touch:h-7 touch:w-7"
                 : "h-6 cursor-pointer gap-1 rounded-md px-2 text-[11px] font-medium transition-[filter,box-shadow] hover:brightness-95 dark:hover:brightness-110 touch:h-8",
-              style.cls,
+              !compact && style.cls,
             )}
           >
             <Flag className={cn("size-3 fill-current", style.dotCls)} aria-hidden="true" />
-            {style.label}
-            <ChevronDown className="size-2.5 opacity-75" aria-hidden="true" />
+            {!compact && <>{style.label}<ChevronDown className="size-2.5 opacity-75" aria-hidden="true" /></>}
           </Button>
         }
       />
