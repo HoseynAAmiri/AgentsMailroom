@@ -3,10 +3,12 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { api, type OutgoingMessage } from "@/lib/api";
+import { deliveryCc, hasPrimaryRecipient } from "@/lib/compose-recipients";
 import { useBus, useLocalStorage, useNow, type RefreshOptions } from "@/hooks/use-bus";
 import { pushBack, useBackLayer, useHistoryRoot } from "@/hooks/use-back-layer";
 import {
   buildThreads,
+  clickResolutions,
   eventTaskId,
   mailState,
   openHumanRequests,
@@ -16,7 +18,8 @@ import {
   type MailState,
   type Thread,
 } from "@/lib/threads";
-import type { Agent, BusEvent, MailTaskIndex, Snapshot } from "@/lib/types";
+import { executeClickResolution, selectResolvableTargets } from "@/lib/resolve-human";
+import type { Agent, BusEvent, ClickResolution, MailTaskIndex, Snapshot } from "@/lib/types";
 import { buildLastActivityMap, displayName, resolveActivityNow } from "@/lib/format";
 
 export type View = "goals" | "mail" | "team" | "machine" | "files";
@@ -25,6 +28,7 @@ export type ComposeMode = "new" | "reply" | "replyAll" | "forward";
 export interface ComposeDraft {
   mode: ComposeMode;
   to: string;
+  additionalTo?: string[];
   cc: string[];
   subject: string;
   taskId: string;
@@ -52,7 +56,13 @@ interface Ctx {
   threadByEvent: Map<string, Thread>;
   openHuman: BusEvent[];
   openHumanIds: Set<string>;
+  clickResolutions: ReadonlyMap<string, ClickResolution>;
   needsThreadCount: number;
+  resolveTarget: BusEvent[] | null;
+  promptResolve: (targets: BusEvent[]) => void;
+  cancelResolve: () => void;
+  confirmResolve: () => Promise<boolean>;
+  resolving: boolean;
   view: View;
   setView: (v: View) => void;
   folder: FolderId;
@@ -90,6 +100,7 @@ interface Ctx {
 export interface ViewedFile {
   href: string;
   path: string;
+  modified?: string;
 }
 
 const MailroomContext = createContext<Ctx | null>(null);
@@ -102,7 +113,8 @@ export function useMailroom(): Ctx {
 
 const EMPTY_DRAFT: ComposeDraft = {
   mode: "new",
-  to: "a1",
+  to: "",
+  additionalTo: [],
   cc: [],
   subject: "",
   taskId: "",
@@ -125,9 +137,14 @@ const MAILBOX_FEEDBACK = {
 } as const;
 
 export function MailroomProvider({ children }: { children: ReactNode }) {
-  const { snap, events, snapshotReceivedAt, connected, error, refresh, setUserState } = useBus();
+  const { snap, events, snapshotReceivedAt, connected, error, refresh, setUserState, appendEvents } = useBus();
   const tickNow = useNow(30000);
   const activityNow = resolveActivityNow(tickNow, snapshotReceivedAt);
+  useEffect(() => {
+    if (snap?.capabilities?.admin !== undefined) {
+      try { localStorage.setItem("mr-skeleton-admin", String(snap.capabilities.admin)); } catch { /* storage unavailable */ }
+    }
+  }, [snap?.capabilities?.admin]);
   const [view, setViewRaw] = useLocalStorage<View>("mr-view", "mail");
   const [mailTasks, setMailTasks] = useState<MailTaskIndex>();
   const refreshMailTasks = useCallback(async () => {
@@ -178,6 +195,8 @@ export function MailroomProvider({ children }: { children: ReactNode }) {
   const compose = draftClosed ? null : draft;
   const savedDraft = draftClosed ? draft : null;
   const [sending, setSending] = useState(false);
+  const [resolveTarget, setResolveTarget] = useState<BusEvent[] | null>(null);
+  const [resolving, setResolving] = useState(false);
   const [summonOpen, setSummonOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   const [viewing, setViewing] = useState<ViewedFile | null>(null);
@@ -211,9 +230,49 @@ export function MailroomProvider({ children }: { children: ReactNode }) {
   }, [threads]);
   const openHuman = useMemo(() => openHumanRequests(events), [events]);
   const openHumanIds = useMemo(() => new Set(openHuman.map((e) => e.id)), [openHuman]);
+  const resolutions = useMemo(() => clickResolutions(events), [events]);
   const needsThreadCount = useMemo(
     () => openHumanThreads(threads, { ms, openHuman: openHumanIds, agents }).length,
     [threads, ms, openHumanIds, agents],
+  );
+
+  const promptResolve = useCallback(
+    (candidates: BusEvent[]) => {
+      const valid = selectResolvableTargets(candidates, openHumanIds);
+      if (valid.length) setResolveTarget(valid);
+    },
+    [openHumanIds],
+  );
+
+  const cancelResolve = useCallback(() => {
+    if (!resolving) setResolveTarget(null);
+  }, [resolving]);
+
+  const confirmResolve = useCallback(
+    async () => {
+      if (!resolveTarget?.length || resolving) return false;
+      setResolving(true);
+      try {
+        const created = await executeClickResolution(resolveTarget, api.resolveHuman);
+        appendEvents(created);
+        const unreadIds = resolveTarget.filter(ms.isUnread).map((e) => e.id);
+        if (unreadIds.length) {
+          void api.userState("read", unreadIds).then(setUserState).catch(() => {});
+        }
+        const firstId = resolveTarget[0].id;
+        const count = created.length;
+        setResolveTarget(null);
+        toast.success(count === 1 ? `Marked ${firstId} resolved` : `Marked ${count} items resolved`);
+        void refresh();
+        return true;
+      } catch (err) {
+        toast.error(`Could not mark resolved: ${err instanceof Error ? err.message : err}`);
+        return false;
+      } finally {
+        setResolving(false);
+      }
+    },
+    [resolveTarget, resolving, appendEvents, ms, setUserState, refresh],
   );
 
   const mark = useCallback(
@@ -234,6 +293,7 @@ export function MailroomProvider({ children }: { children: ReactNode }) {
   const select = useCallback(
     (key: string | null, opts?: { markRead?: boolean; focus?: string | null }) => {
       setSelected(key);
+      if (key) setDraftClosed(true);
       setFocusEvent(opts?.focus ?? null);
       if (key && opts?.markRead !== false) {
         const t = threads.find((x) => x.key === key);
@@ -241,7 +301,7 @@ export function MailroomProvider({ children }: { children: ReactNode }) {
         if (ids.length) void mark("read", ids);
       }
     },
-    [threads, ms, mark],
+    [threads, ms, mark, setDraftClosed],
   );
 
   const setFolder = useCallback(
@@ -372,7 +432,7 @@ export function MailroomProvider({ children }: { children: ReactNode }) {
   const send = useCallback(async () => {
     if (!compose) return false;
     const body = compose.body.trim();
-    if (!compose.to) {
+    if (!hasPrimaryRecipient(compose.to)) {
       toast.error("Choose a recipient in To");
       return false;
     }
@@ -384,7 +444,7 @@ export function MailroomProvider({ children }: { children: ReactNode }) {
     try {
       const msg: OutgoingMessage = {
         to: compose.to,
-        cc: compose.cc.filter((c) => c !== compose.to),
+        cc: deliveryCc(compose.to, compose.additionalTo ?? [], compose.cc),
         subject: compose.subject.trim() || null,
         task_id: compose.taskId.trim() || null,
         in_reply_to: compose.inReplyTo,
@@ -427,7 +487,13 @@ export function MailroomProvider({ children }: { children: ReactNode }) {
     threadByEvent,
     openHuman,
     openHumanIds,
+    clickResolutions: resolutions,
     needsThreadCount,
+    resolveTarget,
+    promptResolve,
+    cancelResolve,
+    confirmResolve,
+    resolving,
     view,
     setView,
     folder,

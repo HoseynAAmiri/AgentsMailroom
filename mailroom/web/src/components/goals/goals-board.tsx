@@ -17,18 +17,15 @@ import {
   PRIORITY_STYLE,
   TASK_STAGE_META,
   TASK_STAGE_STYLE,
-  groupTasksByStage,
+  buildGoalsBoardColumns,
   plainTaskTitle,
   resolveTaskFilesFolder,
-  sortTasksByPriority,
   type ParsedTaskStage,
   type TaskDocFolder,
   type TaskStage,
 } from "@/lib/format";
 import { HoverTip } from "@/components/ui/tooltip";
 import {
-  GOALS_BOARD_DESKTOP_COLS_6,
-  GOALS_BOARD_DESKTOP_COLS_7,
   GOALS_BOARD_GRID_CLS,
 } from "@/components/mailroom/page-skeletons";
 import { cn } from "@/lib/utils";
@@ -51,6 +48,8 @@ export interface GoalTask extends GoalSummary {
   blocker: string;
   notes: string;
   decision: number;
+  updated?: string;
+  done_at?: string;
   links?: string[];
 }
 
@@ -141,10 +140,13 @@ export function StageBadge({
 
 const PRIORITY_LEVELS: readonly TaskPriority[] = ["high", "normal", "low"];
 
-export function PriorityFlag({ priority }: { priority?: TaskPriority | string | null }) {
+export function PriorityFlag({ priority, compact = false }: { priority?: TaskPriority | string | null; compact?: boolean }) {
   const raw = (priority ?? "normal").toLowerCase();
   const key: TaskPriority = raw === "high" || raw === "low" ? raw : "normal";
   const style = PRIORITY_STYLE[key];
+  if (compact) {
+    return <HoverTip label={`Priority: ${style.label}`}><span data-task-priority={key}><Flag className={cn("size-3 fill-current", style.dotCls)} aria-label={`Priority: ${style.label}`} /></span></HoverTip>;
+  }
   return (
     <HoverTip label={`Priority: ${style.label}`}>
       <Badge
@@ -177,7 +179,7 @@ export function PriorityFlagControl({
   onChangePriority?: (taskId: string, priority: TaskPriority) => void;
 }) {
   if (!admin || !onChangePriority) {
-    return <PriorityFlag priority={task.priority} />;
+    return <PriorityFlag priority={task.priority} compact={compact} />;
   }
   const raw = (task.priority ?? "normal").toLowerCase();
   const current: TaskPriority = raw === "high" || raw === "low" ? raw : "normal";
@@ -191,28 +193,27 @@ export function PriorityFlagControl({
           <Button
             type="button"
             size="xs"
-            variant="outline"
+            variant={compact ? "ghost" : "outline"}
             disabled={disabled}
             data-priority-control={task.id}
             data-task-priority={current}
             aria-label={`Priority for ${task.id}: ${style.label}. Change priority`}
             className={cn(
               compact
-                ? "h-5 cursor-pointer gap-0.5 rounded px-1.5 text-[10px] font-medium transition-[filter,box-shadow] hover:brightness-95 dark:hover:brightness-110 touch:h-7"
+                ? "h-5 w-5 cursor-pointer border-0 bg-transparent p-0 shadow-none hover:bg-transparent dark:hover:bg-transparent aria-expanded:bg-transparent dark:aria-expanded:bg-transparent touch:h-7 touch:w-7"
                 : "h-6 cursor-pointer gap-1 rounded-md px-2 text-[11px] font-medium transition-[filter,box-shadow] hover:brightness-95 dark:hover:brightness-110 touch:h-8",
-              style.cls,
+              !compact && style.cls,
             )}
           >
             <Flag className={cn("size-3 fill-current", style.dotCls)} aria-hidden="true" />
-            {style.label}
-            <ChevronDown className="size-2.5 opacity-75" aria-hidden="true" />
+            {!compact && <>{style.label}<ChevronDown className="size-2.5 opacity-75" aria-hidden="true" /></>}
           </Button>
         }
       />
       </HoverTip>
-      <DropdownMenuContent align="end" className="w-40">
+      <DropdownMenuContent align="end" className="w-auto min-w-0">
         <DropdownMenuGroup>
-          <DropdownMenuLabel className="text-[11px]">Priority (USER)</DropdownMenuLabel>
+          <DropdownMenuLabel className="whitespace-nowrap text-[11px]">Priority (USER)</DropdownMenuLabel>
           {PRIORITY_LEVELS.map((level) => {
             const opt = PRIORITY_STYLE[level];
             return (
@@ -279,9 +280,9 @@ function BoardCard({ task, parsed, selectedId, admin, busy = false, onSelect, on
           <StateBadge task={task} />
           <DecisionBadge decision={task.decision} />
           {!parsed.stage && <StageBadge stage={null} parsed={parsed} />}
-          <Badge variant="outline" className="px-1.5 text-[10px]">
-            {task.owner === "user" ? "USER" : task.owner || "Unassigned"}
-          </Badge>
+          {task.owner && <Badge variant="outline" className="px-1.5 text-[10px]">
+            {task.owner === "user" ? "USER" : task.owner}
+          </Badge>}
         </button>
         <PriorityFlagControl
           task={task}
@@ -362,7 +363,8 @@ export function GoalsBoard({
   onChangePriority,
   onOpenFiles,
 }: GoalsBoardProps) {
-  const { columns, unstaged } = groupTasksByStage(sortTasksByPriority(tasks));
+  const grouped = buildGoalsBoardColumns(tasks);
+  const columns = [{ ...grouped.columns[0], items: [...grouped.columns[0].items, ...grouped.columns[1].items, ...grouped.unstaged] }, ...grouped.columns.slice(2)];
 
   return (
     <div
@@ -370,64 +372,24 @@ export function GoalsBoard({
       aria-label="Pipeline stages board"
       className={cn(
         GOALS_BOARD_GRID_CLS,
-        !constrained && (unstaged.length > 0 ? GOALS_BOARD_DESKTOP_COLS_7 : GOALS_BOARD_DESKTOP_COLS_6),
+        !constrained && "min-[1100px]:grid-flow-row min-[1100px]:grid-cols-5 min-[1100px]:auto-cols-auto min-[1100px]:overflow-x-visible",
       )}
     >
-      {unstaged.length > 0 && (
-        <section
-          data-stage-column="unstaged"
-          aria-label="Needs stage"
-          className="flex h-full min-h-0 min-w-0 flex-col gap-2 overflow-hidden rounded-xl border border-amber-500/40 bg-amber-500/5 p-2"
-        >
-          <header className="flex shrink-0 items-center justify-between gap-1.5 px-0.5">
-            <div className="flex items-center gap-1">
-              <Badge
-                variant="outline"
-                className="border-amber-500/50 bg-amber-500/15 text-amber-800 dark:text-amber-300"
-              >
-                Needs stage
-              </Badge>
-            </div>
-            <Badge variant="secondary" className="tabular-nums">
-              {unstaged.length}
-            </Badge>
-          </header>
-          <p className="shrink-0 px-0.5 text-[11px] text-amber-800 dark:text-amber-300">
-            Unprefixed or malformed D38 [Stage] tag
-          </p>
-          <div data-stage-scroll="unstaged" className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-0.5">
-            {unstaged.map(({ task, parsed }) => (
-              <BoardCard
-                key={task.id}
-                task={task}
-                parsed={parsed}
-                selectedId={selectedId}
-                admin={admin}
-                busy={busy}
-                onSelect={onSelect}
-                onChangePriority={onChangePriority}
-                onOpenFiles={onOpenFiles}
-              />
-            ))}
-          </div>
-        </section>
-      )}
-
       {columns.map((col, idx) => {
         const blockedCount = col.items.filter(({ task }) => task.state === "blocked").length;
         const meta = TASK_STAGE_META[col.stage];
         return (
           <section
             key={col.stage}
-            data-stage-column={col.stage}
-            aria-label={`Stage ${idx + 1}: ${meta.label}`}
+            data-stage-column={idx === 0 ? "unstaged" : col.stage}
+            aria-label={`Stage ${idx + 1}: ${idx === 0 ? "Unstaged" : meta.label}`}
             className="flex h-full min-h-0 min-w-0 flex-col gap-2 overflow-hidden rounded-xl border bg-muted/25 p-2"
           >
             <header className="shrink-0 space-y-1 px-0.5">
               <div className="flex items-center justify-between gap-1">
                 <div className="flex min-w-0 items-center gap-1">
                   <span className="font-mono text-xs text-muted-foreground tabular-nums">{idx + 1}.</span>
-                  <StageBadge stage={col.stage} />
+                  {idx === 0 ? <Badge variant="outline">Unstaged</Badge> : <StageBadge stage={col.stage} />}
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
                   {blockedCount > 0 && (
@@ -440,12 +402,12 @@ export function GoalsBoard({
                   </Badge>
                 </div>
               </div>
-              <HoverTip label={meta.description}>
-                <p className="truncate text-[11px] text-muted-foreground">{meta.description}</p>
+              <HoverTip label={idx === 0 ? "Inbox, Assign, untagged and malformed" : meta.description}>
+                <p className="truncate text-[11px] text-muted-foreground">{idx === 0 ? "Inbox, Assign and other tasks" : meta.description}</p>
               </HoverTip>
             </header>
             {col.items.length > 0 ? (
-              <div data-stage-scroll={col.stage} className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-0.5">
+              <div data-stage-scroll={idx === 0 ? "unstaged" : col.stage} className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-0.5">
                 {col.items.map(({ task, parsed }) => (
                   <BoardCard
                     key={task.id}

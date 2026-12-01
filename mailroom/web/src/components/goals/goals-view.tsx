@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Activity, ArrowDown, ArrowUp, ArrowUpToLine, ChevronRight, CircleCheck, Columns3, FileText, FolderOpen, Link2, ListChecks, MessageSquare, MoreHorizontal, Plus, Tag, Target, TriangleAlert, Upload } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpToLine, ChevronRight, ChevronDown, CircleCheck, Columns3, FileText, FolderOpen, Link2, MessageSquare, MoreHorizontal, Plus, Tag, Upload, SlidersHorizontal, X } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -12,7 +12,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuCheckboxItem, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { emptyGoalFilters, matchesGoalFilters, normalizeStageFilter, type GoalFilters, type GoalFilterKey } from "@/lib/goal-filters";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SearchableSelect, type SearchOption } from "@/components/ui/searchable-select";
 import { HoverTip } from "@/components/ui/tooltip";
@@ -23,10 +26,6 @@ import { GOAL_STATE_STYLE, PRIORITY_STYLE, TASK_STAGES, extractTaskDocLinks, isT
 import { cn } from "@/lib/utils";
 import { useMailroom } from "@/components/mailroom/context";
 import {
-  GOALS_FILTER_GRID_CLS,
-  GOALS_HEADER_CLS,
-  GOALS_TAB_ROW_CLS,
-  GOALS_TOP_BAR_CLS,
   GoalsSkeleton,
   TaskDiscussionSkeleton,
   TaskDocumentsSkeleton,
@@ -55,6 +54,8 @@ interface GoalsPrefs {
   priorityFilter: string;
   openIds: string[];
   selectedId: string;
+  filters: GoalFilters;
+  quick: string[];
 }
 const DEFAULT_GOALS_PREFS: GoalsPrefs = {
   viewMode: "goals",
@@ -66,6 +67,8 @@ const DEFAULT_GOALS_PREFS: GoalsPrefs = {
   priorityFilter: "",
   openIds: [],
   selectedId: "",
+  filters: emptyGoalFilters(),
+  quick: [],
 };
 
 function normalizeGoalsPrefs(value: unknown): GoalsPrefs {
@@ -73,7 +76,6 @@ function normalizeGoalsPrefs(value: unknown): GoalsPrefs {
   const viewMode = GOALS_VIEW_MODES.includes(raw.viewMode as GoalsViewMode) ? raw.viewMode as GoalsViewMode : DEFAULT_GOALS_PREFS.viewMode;
   return {
     ...DEFAULT_GOALS_PREFS,
-    viewMode,
     goalFilter: typeof raw.goalFilter === "string" ? raw.goalFilter : "",
     boardGoal: typeof raw.boardGoal === "string" ? raw.boardGoal : "",
     stateFilter: typeof raw.stateFilter === "string" ? raw.stateFilter : "",
@@ -82,19 +84,32 @@ function normalizeGoalsPrefs(value: unknown): GoalsPrefs {
     priorityFilter: typeof raw.priorityFilter === "string" ? raw.priorityFilter : "",
     openIds: Array.isArray(raw.openIds) ? raw.openIds.filter((id): id is string => typeof id === "string") : [],
     selectedId: typeof raw.selectedId === "string" ? raw.selectedId : "",
+    filters: raw.filters && typeof raw.filters === "object" ? Object.fromEntries(
+      Object.keys(emptyGoalFilters()).map((key) => [key, Array.isArray(raw.filters?.[key as GoalFilterKey]) ? [...new Set(raw.filters![key as GoalFilterKey].filter((v): v is string => typeof v === "string").map((v) => key === "stages" ? normalizeStageFilter(v) : v))] : []]),
+    ) as GoalFilters : {
+      goals: [viewMode === "board" ? raw.boardGoal : raw.goalFilter].filter((x): x is string => typeof x === "string" && !!x),
+      states: [raw.stateFilter].filter((x): x is string => typeof x === "string" && !!x),
+      stages: [raw.stageFilter].filter((x): x is string => typeof x === "string" && !!x).map((v) => normalizeStageFilter(v)),
+      owners: [raw.ownerFilter].filter((x): x is string => typeof x === "string" && !!x),
+      priorities: [raw.priorityFilter].filter((x): x is string => typeof x === "string" && !!x),
+    },
+    quick: Array.isArray(raw.quick) ? raw.quick.filter((x): x is string => ["decisions", "ready", "active"].includes(x)) : (["decisions", "ready", "active"].includes(viewMode) ? [viewMode] : []),
+    viewMode: viewMode === "board" ? "board" : "goals",
   };
 }
 const textClass = "text-sm text-muted-foreground";
 const pageSize = 30;
 const stateOptions = Object.entries(GOAL_STATE_STYLE).map(([value, { label }]) => ({ value, label }));
-const stageOptions = TASK_STAGES.map((value) => ({ value, label: value }));
+const stageOptions = ["Unstaged", ...TASK_STAGES.filter((value) => value !== "Inbox" && value !== "Assign")].map((value) => ({ value, label: value }));
 const priorities = ["high", "normal", "low"].map((value) => ({ value, label: value[0].toUpperCase() + value.slice(1) }));
-const PRIORITY_FILTERS = [
-  { value: "high", label: "High" },
-  { value: "normal", label: "Normal" },
-  { value: "low", label: "Low" },
-] as const;
-const ACTIVE_FILTER_OUTLINE = "border-primary bg-primary/15 font-medium text-foreground ring-1 ring-primary/40";
+function FilterChoices({ label, options, selected, onToggle }: { label: string; options: SearchOption[]; selected: string[]; onToggle: (value: string) => void }) {
+  return <DropdownMenu>
+    <DropdownMenuTrigger render={<Button type="button" variant="outline" className="w-full justify-between" aria-label={`${label} filter, ${selected.length} selected`}><span>{label}{selected.length > 0 ? ` (${selected.length})` : ""}</span><ChevronDown className="size-4" /></Button>} />
+    <DropdownMenuContent align="start" className="max-h-64 w-[min(15rem,calc(100dvw-2rem))] overflow-y-auto">
+      {options.map((option) => <DropdownMenuCheckboxItem key={option.value} checked={selected.includes(option.value)} onCheckedChange={() => onToggle(option.value)}><span className="truncate">{option.label}</span></DropdownMenuCheckboxItem>)}
+    </DropdownMenuContent>
+  </DropdownMenu>;
+}
 
 function TaskProgressBar({
   summary,
@@ -242,6 +257,7 @@ function TaskRowCard({
           )}
           <PriorityFlagControl
             task={task}
+            compact
             admin={admin}
             disabled={busy}
             onChangePriority={onChangePriority}
@@ -297,7 +313,7 @@ export function GoalsView() {
   const [error, setError] = useState("");
   const [storedPrefs, setStoredPrefs] = useLocalStorage<unknown>("mr-goals-view", null);
   const prefs = normalizeGoalsPrefs(storedPrefs);
-  const { viewMode, goalFilter, boardGoal, stateFilter, stageFilter, ownerFilter, priorityFilter, openIds } = prefs;
+  const { viewMode, filters, quick, openIds } = prefs;
   const setPrefs = useCallback((partial: Partial<GoalsPrefs>) => {
     setStoredPrefs((prev: unknown) => normalizeGoalsPrefs({ ...normalizeGoalsPrefs(prev), ...partial }));
   }, [setStoredPrefs]);
@@ -360,57 +376,20 @@ export function GoalsView() {
   useBackLayer(!!remove, () => setRemove(undefined));
   useBackLayer(!!browseFolder, () => setBrowseFolder(null));
 
-  const activeGoal = viewMode === "board" ? boardGoal : goalFilter;
+  const activeGoal = filters.goals.length === 1 ? filters.goals[0] : "";
   const goal = data?.goals.find((row) => row.id === activeGoal);
   const task = data?.tasks.find((row) => row.id === selected);
   const sharedWithoutPriority = useMemo(() => data?.tasks.filter((row) => {
     const query = search.trim().toLowerCase();
-    const { stage } = parseTaskStage(row.next_action);
-    return (!stateFilter || row.state === stateFilter)
-      && (!stageFilter || (stageFilter === "-" ? !stage : stage === stageFilter))
-      && (!ownerFilter || row.owner === (ownerFilter === "-" ? "" : ownerFilter))
+    return matchesGoalFilters({ goal: row.goal_id, state: row.state, stage: parseTaskStage(row.next_action).stage ?? "", owner: row.owner, priority: row.priority, decision: !!row.decision, ready: isTaskReadyNext(row), active: isTaskInProgress(row) }, { ...filters, goals: [], priorities: [] }, quick)
       && (!query || [row.id, row.title, row.notes, row.next_action, row.blocker].some((value) => value.toLowerCase().includes(query)));
-  }) ?? [], [data, stateFilter, stageFilter, ownerFilter, search]);
-
-  const listWithoutPriority = useMemo(
-    () => sharedWithoutPriority.filter((row) => !goalFilter || row.goal_id === goalFilter),
-    [sharedWithoutPriority, goalFilter],
-  );
-  const boardWithoutPriority = useMemo(
-    () => sharedWithoutPriority.filter((row) => !boardGoal || row.goal_id === boardGoal),
-    [sharedWithoutPriority, boardGoal],
-  );
-
-  const rows = useMemo(
-    () => sortTasksByPriority(listWithoutPriority.filter((row) => !priorityFilter || row.priority === priorityFilter)),
-    [listWithoutPriority, priorityFilter],
-  );
-  const boardRows = useMemo(
-    () => sortTasksByPriority(boardWithoutPriority.filter((row) => !priorityFilter || row.priority === priorityFilter)),
-    [boardWithoutPriority, priorityFilter],
-  );
-  const decisionRows = useMemo(() => rows.filter((row) => !!row.decision), [rows]);
-  const readyRows = useMemo(() => rows.filter((row) => isTaskReadyNext(row)), [rows]);
-  const activeRows = useMemo(() => rows.filter((row) => isTaskInProgress(row)), [rows]);
-  const totalDecisions = useMemo(() => data?.tasks.filter((row) => !!row.decision).length ?? 0, [data?.tasks]);
-  const totalReady = useMemo(() => data?.tasks.filter((row) => isTaskReadyNext(row)).length ?? 0, [data?.tasks]);
-  const totalActive = useMemo(() => data?.tasks.filter((row) => isTaskInProgress(row)).length ?? 0, [data?.tasks]);
-  const priorityBase = useMemo(() => {
-    if (viewMode === "decisions") return listWithoutPriority.filter((row) => !!row.decision);
-    if (viewMode === "ready") return listWithoutPriority.filter((row) => isTaskReadyNext(row));
-    if (viewMode === "active") return listWithoutPriority.filter((row) => isTaskInProgress(row));
-    if (viewMode === "board") return boardWithoutPriority;
-    return listWithoutPriority;
-  }, [boardWithoutPriority, listWithoutPriority, viewMode]);
-  const priorityCounts = useMemo(() => {
-    const counts = { "": priorityBase.length, high: 0, normal: 0, low: 0 };
-    for (const row of priorityBase) {
-      if (row.priority === "high") counts.high++;
-      else if (row.priority === "low") counts.low++;
-      else counts.normal++;
-    }
-    return counts;
-  }, [priorityBase]);
+  }) ?? [], [data, filters, quick, search]);
+  const listWithoutPriority = useMemo(() => sharedWithoutPriority.filter((row) => !filters.goals.length || filters.goals.includes(row.goal_id)), [sharedWithoutPriority, filters.goals]);
+  const rows = useMemo(() => sortTasksByPriority(listWithoutPriority.filter((row) => !filters.priorities.length || filters.priorities.includes(row.priority || "normal"))), [listWithoutPriority, filters.priorities]);
+  const boardRows = rows;
+  const decisionRows = rows.filter((row) => !!row.decision);
+  const readyRows = rows.filter(isTaskReadyNext);
+  const activeRows = rows.filter(isTaskInProgress);
   const people = useMemo(() => [...new Set(["user", ...agents.keys(), ...(data?.tasks.map((row) => row.owner).filter(Boolean) ?? [])])],
     [agents, data?.tasks]);
   const goalOptions = useMemo(() => data?.goals.map((row) => ({ value: row.id, label: `${row.id} · ${plainTaskTitle(row.title)}` })) ?? [], [data?.goals]);
@@ -469,55 +448,18 @@ export function GoalsView() {
     );
   }
 
-  function enterAcrossView(mode: "goals" | "decisions" | "ready" | "active") {
-    setPrefs({ goalFilter: "", viewMode: mode });
-  }
-
   function openGoalBoard(goalId: string) {
-    setPrefs({ boardGoal: goalId, viewMode: "board", openIds: openIds.includes(goalId) ? openIds : [...openIds, goalId] });
+    setPrefs({ filters: { ...filters, goals: [goalId] }, viewMode: "board", openIds: openIds.includes(goalId) ? openIds : [...openIds, goalId] });
   }
-
-  function clearViewFilters() {
-    setPrefs({
-      stateFilter: "",
-      stageFilter: "",
-      ownerFilter: "",
-      priorityFilter: "",
-      ...(viewMode === "board" ? { boardGoal: "" } : { goalFilter: "" }),
-    });
-  }
-
-  function setViewMode(mode: GoalsViewMode) {
-    setPrefs({ viewMode: mode });
-  }
-
+  function clearViewFilters() { setPrefs({ filters: emptyGoalFilters(), quick: [] }); }
   function setGoalFilter(value: string) {
-    setPrefs({
-      goalFilter: value,
-      openIds: value && !openIds.includes(value) ? [...openIds, value] : openIds,
-    });
+    setPrefs({ filters: { ...filters, goals: value ? [value] : [] }, openIds: value && !openIds.includes(value) ? [...openIds, value] : openIds });
   }
-
-  function setBoardGoal(value: string) {
-    setPrefs({ boardGoal: value });
+  function setBoardGoal(value: string) { setGoalFilter(value); }
+  function changeFilter(key: GoalFilterKey, value: string) {
+    const selected = filters[key];
+    setPrefs({ filters: { ...filters, [key]: selected.includes(value) ? selected.filter((v) => v !== value) : [...selected, value] } });
   }
-
-  function setStateFilter(value: string) {
-    setPrefs({ stateFilter: value });
-  }
-
-  function setStageFilter(value: string) {
-    setPrefs({ stageFilter: value });
-  }
-
-  function setOwnerFilter(value: string) {
-    setPrefs({ ownerFilter: value });
-  }
-
-  function setPriorityFilter(value: string) {
-    setPrefs({ priorityFilter: value });
-  }
-
   function openEditor(kind: Edit["kind"], value?: Goal | Task) {
     setEditError("");
     const item = value && "state" in value ? value : undefined;
@@ -561,20 +503,20 @@ export function GoalsView() {
   const currentRevision = edit?.id && (edit.kind === "goal"
     ? data?.goals.find((row) => row.id === edit.id)?.revision
     : data?.tasks.find((row) => row.id === edit.id)?.revision);
-  const orderAvailable = !goalFilter && !stateFilter && !stageFilter && !ownerFilter && !priorityFilter && !search.trim() && viewMode === "goals";
-  const groups = data?.goals.filter((row) => !goalFilter || goalFilter === row.id) ?? [];
+  const orderAvailable = !Object.values(filters).some((v) => v.length) && !quick.length && !search.trim() && viewMode === "goals";
+  const groups = data?.goals.filter((row) => !filters.goals.length || filters.goals.includes(row.id)) ?? [];
   const detailOpen = !!selected;
   const secondaryModalOpen = !!edit || !!remove || !!browseFolder || !!viewing;
   const visibleGroupIds = groups
-    .filter((group) => rows.some((row) => row.goal_id === group.id) || goalFilter === group.id)
+    .filter((group) => rows.some((row) => row.goal_id === group.id) || filters.goals.includes(group.id))
     .map((group) => group.id);
   const openGroups = openIds.filter((id) => visibleGroupIds.includes(id));
   const detail = task ? titleParts(task.title) : { heading: selected === "untagged" ? "Untagged" : "Task unavailable", rest: "" };
   const parsedDetail = task ? parseTaskStage(task.next_action) : null;
   const detailDocLinks = task ? extractTaskDocLinks([...(task.links ?? []), ...(evidence?.files ?? [])], task.id) : null;
-  const withChoice = (label: string, options: SearchOption[]): SearchOption[] => [{ value: "", label }, ...options];
 
-  const hasClearableFilters = !!(activeGoal || stateFilter || stageFilter || ownerFilter || priorityFilter);
+  const withChoice = (label: string, options: SearchOption[]): SearchOption[] => [{ value: "", label }, ...options];
+  const hasClearableFilters = Object.values(filters).some((values) => values.length > 0) || quick.length > 0;
   const progressTasks = viewMode === "board" ? boardRows
     : viewMode === "decisions" ? decisionRows
     : viewMode === "ready" ? readyRows
@@ -614,14 +556,29 @@ export function GoalsView() {
     );
   }
 
+  if (!data && !error) return <GoalsSkeleton viewMode={viewMode} includeHeader admin={admin} />;
+
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
-      <header className={GOALS_HEADER_CLS}>
-        <h1 className="mr-auto text-lg font-semibold tracking-tight">Goals</h1>
-        {admin && data && <>
-          <Button size="sm" variant="outline" className="h-8 touch:h-9 sm:h-9" onClick={() => openEditor("goal")}><Plus /> Goal</Button>
-          <Button size="sm" className="h-8 touch:h-9 sm:h-9" disabled={!data.goals.length} onClick={() => openEditor("task")}><Plus /> Task</Button>
+      <header className="flex shrink-0 flex-wrap items-center gap-1.5 border-b px-3 py-2 sm:px-5" aria-label="Goals controls">
+        {data && <>
+          <ToggleGroup value={[viewMode === "board" ? "board" : "goals"]} onValueChange={(v) => { if (v.length) setPrefs({ viewMode: v[v.length - 1] as GoalsViewMode }); }} aria-label="Goals view" spacing={0} variant="outline" size="sm">
+            <ToggleGroupItem value="goals" aria-label="List">List</ToggleGroupItem>
+            <ToggleGroupItem value="board" aria-label="Board">Board</ToggleGroupItem>
+          </ToggleGroup>
+          <Popover><PopoverTrigger render={<Button size="icon-sm" variant="outline" aria-label={`Task filters, ${Object.values(filters).flat().length + quick.length} selected`}><SlidersHorizontal />{Object.values(filters).flat().length + quick.length > 0 && <Badge className="px-1">{Object.values(filters).flat().length + quick.length}</Badge>}</Button>} />
+            <PopoverContent align="start" className="w-[min(16rem,calc(100dvw-1rem))] max-h-[min(75dvh,40rem)] space-y-2 overflow-y-auto">
+              <div className="flex items-center justify-between"><strong>Task filters</strong><Button type="button" size="xs" variant="ghost" onClick={clearViewFilters}>Clear all</Button></div>
+              <div className="grid gap-2">
+                <FilterChoices label="Quick filters" options={[{value:"decisions",label:"Decisions"},{value:"ready",label:"Ready"},{value:"active",label:"Active"}]} selected={quick} onToggle={(key) => setPrefs({ quick: quick.includes(key) ? quick.filter((v) => v !== key) : [...quick, key] })} />
+                {([['goals', 'Goal', goalOptions], ['states', 'State', stateOptions], ['stages', 'Stage', stageOptions], ['owners', 'Owner', [{value:'-',label:'Unassigned'}, ...personOptions]], ['priorities', 'Priority', priorities]] as [GoalFilterKey, string, SearchOption[]][]).map(([key,label,options]) => <FilterChoices key={key} label={label} options={options} selected={filters[key]} onToggle={(value) => changeFilter(key,value)} />)}
+              </div>
+            </PopoverContent>
+          </Popover>
+          <div className="flex min-w-0 max-w-48 flex-1 items-center gap-1 overflow-hidden">{Object.entries(filters).flatMap(([key, values]) => values.map((value) => ({key: key as GoalFilterKey, value}))).slice(0, 2).map(({key,value}) => <button type="button" key={`${key}:${value}`} onClick={() => changeFilter(key,value)} aria-label={`Remove ${key} ${value}`} className="inline-flex max-w-24 shrink-0 items-center gap-1 truncate rounded-full bg-muted px-2 py-1 text-xs">{value}<X className="size-3" /></button>)}{Object.values(filters).flat().length > 2 && <span className="shrink-0 text-xs">+{Object.values(filters).flat().length - 2}</span>}</div>
+          <TaskProgressBar inline dataAttr={{ "data-overall-progress": "true" }} summary={headerProgress} label={progressLabel} />
         </>}
+        {admin && data && <><Button size="sm" variant="outline" className="h-8" onClick={() => openEditor("goal")}><Plus /> Goal</Button><Button size="sm" className="h-8" disabled={!data.goals.length} onClick={() => openEditor("task")}><Plus /> Task</Button></>}
       </header>
       {error && <div role="alert" className="shrink-0 border-b px-3 py-2 text-sm text-destructive">{error}</div>}
       {data ? (
@@ -631,103 +588,6 @@ export function GoalsView() {
             className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden"
           >
             <div className="flex min-h-0 min-w-0 flex-1 flex-col px-3 pt-2 pb-2 sm:px-5 sm:pt-3">
-              <div className="mx-auto w-full max-w-7xl shrink-0">
-                <div
-                  data-goals-top-bar="true"
-                  className={GOALS_TOP_BAR_CLS}
-                >
-                <div className={GOALS_TAB_ROW_CLS}>
-                  <Button size="xs" variant={viewMode === "goals" ? "outline" : "ghost"} className={cn("h-7 gap-1 px-1.5 text-xs touch:h-8", viewMode === "goals" && ACTIVE_FILTER_OUTLINE)} data-view-tab="goals"
-                    onClick={() => enterAcrossView("goals")}>
-                    <Target className="size-3.5" aria-hidden="true" /> Goals <Badge variant="outline" className="px-1 text-[10px]">{data.goals.length}</Badge>
-                  </Button>
-                  <HoverTip label="Needs your decision">
-                    <Button size="xs" variant={viewMode === "decisions" ? "outline" : "ghost"} className={cn("h-7 gap-1 px-1.5 text-xs touch:h-8", viewMode === "decisions" && ACTIVE_FILTER_OUTLINE)} data-view-tab="decisions"
-                      onClick={() => enterAcrossView("decisions")}>
-                      <TriangleAlert className="size-3.5" aria-hidden="true" /> Decisions <Badge variant="outline" className="px-1 text-[10px]">{totalDecisions}</Badge>
-                    </Button>
-                  </HoverTip>
-                  <HoverTip label="Ready next">
-                    <Button size="xs" variant={viewMode === "ready" ? "outline" : "ghost"} className={cn("h-7 gap-1 px-1.5 text-xs touch:h-8", viewMode === "ready" && ACTIVE_FILTER_OUTLINE)} data-view-tab="ready"
-                      onClick={() => enterAcrossView("ready")}>
-                      <ListChecks className="size-3.5" aria-hidden="true" /> Ready <Badge variant="outline" className="px-1 text-[10px]">{totalReady}</Badge>
-                    </Button>
-                  </HoverTip>
-                  <HoverTip label="In progress">
-                    <Button size="xs" variant={viewMode === "active" ? "outline" : "ghost"} className={cn("h-7 gap-1 px-1.5 text-xs touch:h-8", viewMode === "active" && ACTIVE_FILTER_OUTLINE)} data-view-tab="active"
-                      onClick={() => enterAcrossView("active")}>
-                      <Activity className="size-3.5" aria-hidden="true" /> Active <Badge variant="outline" className="px-1 text-[10px]">{totalActive}</Badge>
-                    </Button>
-                  </HoverTip>
-                  <HoverTip label="Stage board">
-                    <Button size="xs" variant={viewMode === "board" ? "outline" : "ghost"} className={cn("h-7 gap-1 px-1.5 text-xs touch:h-8", viewMode === "board" && ACTIVE_FILTER_OUTLINE)} data-view-tab="board"
-                      onClick={() => setViewMode("board")}>
-                      <Columns3 className="size-3.5" aria-hidden="true" /> Board <Badge variant="outline" className="px-1 text-[10px]">{boardRows.length}</Badge>
-                    </Button>
-                  </HoverTip>
-                  {hasClearableFilters && (
-                    <HoverTip label="Reset filters">
-                      <Button
-                        type="button"
-                        size="xs"
-                        variant="outline"
-                        data-clear-filters="true"
-                        className="h-7 border-border/80 px-1.5 text-[11px] text-muted-foreground hover:text-foreground touch:h-8"
-                        onClick={clearViewFilters}
-                      >
-                        Reset
-                      </Button>
-                    </HoverTip>
-                  )}
-                </div>
-                <TaskProgressBar
-                  inline
-                  dataAttr={{ "data-overall-progress": "true" }}
-                  summary={headerProgress}
-                  label={progressLabel}
-                />
-                </div>
-                <div className={GOALS_FILTER_GRID_CLS} aria-label="Task filters">
-                  <SearchableSelect
-                    label="Filter by goal"
-                    value={activeGoal}
-                    onChange={(value) => (viewMode === "board" ? setBoardGoal(value) : setGoalFilter(value))}
-                    options={withChoice("All goals", goalOptions)}
-                    className={cn("h-8 touch:h-9 touch:min-h-9", activeGoal && ACTIVE_FILTER_OUTLINE)}
-                  />
-                  <SearchableSelect
-                    label="Filter by state"
-                    value={stateFilter}
-                    onChange={setStateFilter}
-                    options={withChoice("Any state", stateOptions)}
-                    className={cn("h-8 touch:h-9 touch:min-h-9", stateFilter && ACTIVE_FILTER_OUTLINE)}
-                  />
-                  <SearchableSelect
-                    label="Filter by stage"
-                    value={stageFilter}
-                    onChange={setStageFilter}
-                    options={withChoice("Any stage", [...stageOptions, { value: "-", label: "No stage / malformed" }])}
-                    className={cn("h-8 touch:h-9 touch:min-h-9", stageFilter && ACTIVE_FILTER_OUTLINE)}
-                  />
-                  <SearchableSelect
-                    label="Filter by owner"
-                    value={ownerFilter}
-                    onChange={setOwnerFilter}
-                    options={withChoice("Any owner", [{ value: "-", label: "Unassigned" }, ...personOptions])}
-                    className={cn("h-8 touch:h-9 touch:min-h-9", ownerFilter && ACTIVE_FILTER_OUTLINE)}
-                  />
-                  <SearchableSelect
-                    label="Filter by priority"
-                    value={priorityFilter}
-                    onChange={setPriorityFilter}
-                    options={withChoice("Any priority", PRIORITY_FILTERS.map((opt) => ({
-                      value: opt.value,
-                      label: `${opt.label} (${priorityCounts[opt.value]})`,
-                    })))}
-                    className={cn("h-8 touch:h-9 touch:min-h-9", priorityFilter && ACTIVE_FILTER_OUTLINE)}
-                  />
-                </div>
-              </div>
               {viewMode === "board" ? (
                 <>
                   {!boardRows.length && <Card size="sm" className="mx-auto mb-2 w-full max-w-7xl shrink-0"><CardContent className={textClass}>No tasks match.</CardContent></Card>}

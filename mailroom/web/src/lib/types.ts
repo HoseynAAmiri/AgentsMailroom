@@ -5,7 +5,15 @@ export type EventType =
   | "task.completed"
   | "task.failed"
   | "human.needed"
+  | "human.resolved"
   | "agent.status";
+
+export interface ClickResolution {
+  eventId: string;
+  targetId: string;
+  ts: string;
+  resolved_by_click: true;
+}
 
 export interface Ref {
   kind: string;
@@ -26,6 +34,7 @@ export interface BusEvent {
   body: string;
   refs?: Ref[];
   state?: string;
+  resolved_by_click?: boolean;
 }
 
 export interface MailTask {

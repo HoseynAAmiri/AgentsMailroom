@@ -375,10 +375,26 @@ def migrate_snapshot_repo(work_tree: Path, git_dir: Path, old_git_dir: Path) -> 
 
 def user_involved(e: dict) -> bool:
     people = [e.get("from"), e.get("to"), *(e.get("cc") or [])]
-    return "user" in people or e.get("type") == "human.needed"
+    return (
+        "user" in people
+        or e.get("type") in {"human.needed", "human.resolved"}
+        or bool(e.get("resolved_by_click"))
+    )
 
 
 def project(e: dict) -> dict:
+    if e.get("type") == "human.resolved" or e.get("resolved_by_click") is True:
+        out: dict = {
+            "id": e.get("id"),
+            "ts": e.get("ts"),
+            "type": e.get("type"),
+            "user_involved": True,
+            "in_reply_to": e.get("in_reply_to"),
+            "resolved_by_click": True,
+        }
+        if e.get("task_id"):
+            out["task_id"] = e.get("task_id")
+        return out
     if user_involved(e):
         return {"id": e.get("id"), "ts": e.get("ts"), "type": e.get("type"), "user_involved": True}
     body = e.get("body") or ""
@@ -424,7 +440,7 @@ def export_events(work_tree: Path) -> int:
 SAFE_GOAL_FIELDS = ("id", "number", "title", "removed")
 SAFE_TASK_FIELDS = (
     "id", "goal_id", "number", "position", "title", "state", "owner",
-    "priority", "decision", "revision", "updated", "removed",
+    "priority", "decision", "revision", "updated", "done_at", "removed",
 )
 
 
@@ -437,9 +453,10 @@ def export_todo(work_tree: Path) -> None:
     src = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
     src.row_factory = sqlite3.Row
     try:
+        task_cols = {r["name"] for r in src.execute("pragma table_info(tasks)")}
         data = {
             "goals": [{k: r[k] for k in SAFE_GOAL_FIELDS} for r in src.execute("select * from goals order by number")],
-            "tasks": [{k: r[k] for k in SAFE_TASK_FIELDS} for r in src.execute("select * from tasks order by goal_id, position")],
+            "tasks": [{k: (r[k] if k in task_cols else "") for k in SAFE_TASK_FIELDS} for r in src.execute("select * from tasks order by goal_id, position")],
         }
     finally:
         src.close()
