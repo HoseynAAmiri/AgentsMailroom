@@ -4,6 +4,7 @@ import type { Agent, BusEvent } from "./types";
 import type * as FormatModule from "./format";
 
 const {
+  splitMiddle,
   ACTIVE_MIN,
   IDLE_MIN,
   MAX_FUTURE_SKEW_MS,
@@ -712,4 +713,17 @@ test("role preset helpers keep role, role_preset, and role_prompt synchronized",
   assert.equal(customSaved.role, "Custom Lead");
   assert.equal(customSaved.role_preset, null);
   assert.equal(customSaved.role_prompt, "Special prompt");
+});
+
+test("splitMiddle keeps the extension and the name start", () => {
+  const n = "2026-12-01_1624_a3_doc_sweep_inventory.md";
+  const { head, tail } = splitMiddle(n);
+  assert.equal(head + tail, n);
+  assert.equal(tail, "entory.md");
+  assert.ok(tail.endsWith(".md"));
+  assert.deepEqual(splitMiddle("short.md"), { head: "short.md", tail: "" });
+  const noExt = splitMiddle("Makefile_for_the_big_build");
+  assert.equal(noExt.tail, "_build");
+  // a long "extension" is not treated as one
+  assert.equal(splitMiddle("archive.verylongsuffixhere").tail, "ixhere");
 });

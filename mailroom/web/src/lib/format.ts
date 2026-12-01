@@ -769,3 +769,17 @@ export function buildAgentUpsertPayload(
     notes: form.notes,
   };
 }
+
+/**
+ * Split a file name for middle elision: `head` may be cut with an ellipsis, `tail` always shows.
+ * The tail keeps the extension plus a few characters before it, so "a_long_report_name.pdf"
+ * reads "a_long_rep…name.pdf" when space is short. Names without an extension keep their last
+ * characters. Short names go entirely in `head`.
+ */
+export function splitMiddle(name: string, keepBeforeExt = 6): { head: string; tail: string } {
+  const dot = name.lastIndexOf(".");
+  const extLen = dot > 0 && name.length - dot <= 12 ? name.length - dot : 0;
+  const tailLen = extLen + keepBeforeExt;
+  if (name.length <= tailLen + 4) return { head: name, tail: "" };
+  return { head: name.slice(0, name.length - tailLen), tail: name.slice(name.length - tailLen) };
+}

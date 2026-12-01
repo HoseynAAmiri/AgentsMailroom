@@ -21,7 +21,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { api, fileHref, type RepoDirEntry, type RepoDirListing } from "@/lib/api";
-import { ago, type TaskDocFolder } from "@/lib/format";
+import { ago, fullTime, splitMiddle, type TaskDocFolder } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 function formatBytes(bytes: number): string {
@@ -247,11 +247,14 @@ function RepoFolderBody({
                   >
                     <span className="flex min-w-0 items-center gap-2">
                       <FileText className="size-4 shrink-0 opacity-60" aria-hidden="true" />
-                      <span className="truncate font-mono text-xs">{entry.name}</span>
+                      <MiddleName name={entry.name} className="font-mono text-xs" />
                     </span>
                     <span className="flex shrink-0 items-center gap-2 text-xs tabular-nums">
-                      <Badge variant="outline" className="text-[10px]">Not previewable</Badge>
-                      <span>{formatBytes(entry.size)}</span>
+                      <Badge variant="outline" className="hidden text-[10px] sm:inline-flex">Not previewable</Badge>
+                      <span className="flex flex-col items-end leading-tight sm:flex-row sm:gap-2">
+                        <span>{formatBytes(entry.size)}</span>
+                        {entry.modified && <span title={fullTime(entry.modified)}>{ago(entry.modified)}</span>}
+                      </span>
                     </span>
                   </li>
                 );
@@ -270,18 +273,17 @@ function RepoFolderBody({
                       ) : (
                         <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                       )}
-                      <span className="truncate font-mono text-xs sm:text-sm">
-                        {entry.kind === "dir" ? `${entry.name}/` : entry.name}
-                      </span>
+                      <MiddleName name={entry.kind === "dir" ? `${entry.name}/` : entry.name} className="font-mono text-xs sm:text-sm" />
                     </span>
                     <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground tabular-nums">
                       {entry.kind === "dir" ? (
                         <ChevronRight className="size-4" aria-hidden="true" />
                       ) : (
-                        <>
+                        // phone: size above the updated time; wider screens: one line
+                        <span className="flex flex-col items-end leading-tight sm:flex-row sm:gap-2">
                           <span>{formatBytes(entry.size)}</span>
-                          <span className="hidden sm:inline">{ago(entry.modified)}</span>
-                        </>
+                          <span title={fullTime(entry.modified)}>{ago(entry.modified)}</span>
+                        </span>
                       )}
                     </span>
                   </button>
@@ -292,6 +294,17 @@ function RepoFolderBody({
         ) : null}
       </div>
     </div>
+  );
+}
+
+/** File name that elides the middle when space is short: the start and the extension stay visible. */
+function MiddleName({ name, className }: { name: string; className?: string }) {
+  const { head, tail } = splitMiddle(name);
+  return (
+    <span className={`flex min-w-0 ${className ?? ""}`} title={name}>
+      <span className="truncate">{head}</span>
+      {tail && <span className="shrink-0 whitespace-pre">{tail}</span>}
+    </span>
   );
 }
 
