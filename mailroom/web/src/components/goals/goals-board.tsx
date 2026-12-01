@@ -200,7 +200,7 @@ export function PriorityFlagControl({
             aria-label={`Priority for ${task.id}: ${style.label}. Change priority`}
             className={cn(
               compact
-                ? "h-5 w-5 cursor-pointer border-0 bg-transparent p-0 shadow-none hover:bg-transparent touch:h-7 touch:w-7"
+                ? "h-5 w-5 cursor-pointer border-0 bg-transparent p-0 shadow-none hover:bg-transparent dark:hover:bg-transparent aria-expanded:bg-transparent dark:aria-expanded:bg-transparent touch:h-7 touch:w-7"
                 : "h-6 cursor-pointer gap-1 rounded-md px-2 text-[11px] font-medium transition-[filter,box-shadow] hover:brightness-95 dark:hover:brightness-110 touch:h-8",
               !compact && style.cls,
             )}
