@@ -15,8 +15,8 @@ test('empty owner and stage use the unassigned choice', () => {
   assert.equal(matchesGoalFilters({...task, owner:'',stage:''},{...emptyGoalFilters(),owners:['-'],stages:['-']},[]),true);
 });
 
-test('Unstaged matches Inbox and Assign, but not malformed or Run', () => {
+test('Unstaged matches Inbox, Assign and missing stage, but not Run', () => {
   const f = {...emptyGoalFilters(), stages:['Unstaged']};
-  for (const stage of ['Inbox', 'Assign']) assert.equal(matchesGoalFilters({...task, stage},f,[]),true);
-  for (const stage of ['', 'Run']) assert.equal(matchesGoalFilters({...task, stage},f,[]),false);
+  for (const stage of ['Inbox', 'Assign', '']) assert.equal(matchesGoalFilters({...task, stage},f,[]),true);
+  for (const stage of ['Run']) assert.equal(matchesGoalFilters({...task, stage},f,[]),false);
 });

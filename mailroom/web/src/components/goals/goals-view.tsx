@@ -89,7 +89,7 @@ function normalizeGoalsPrefs(value: unknown): GoalsPrefs {
     ) as GoalFilters : {
       goals: [viewMode === "board" ? raw.boardGoal : raw.goalFilter].filter((x): x is string => typeof x === "string" && !!x),
       states: [raw.stateFilter].filter((x): x is string => typeof x === "string" && !!x),
-      stages: [raw.stageFilter].filter((x): x is string => typeof x === "string" && !!x).map((v) => v === "Inbox" || v === "Assign" ? "Unstaged" : v),
+      stages: [raw.stageFilter].filter((x): x is string => typeof x === "string" && !!x).map((v) => v === "Inbox" || v === "Assign" || v === "-" ? "Unstaged" : v),
       owners: [raw.ownerFilter].filter((x): x is string => typeof x === "string" && !!x),
       priorities: [raw.priorityFilter].filter((x): x is string => typeof x === "string" && !!x),
     },
@@ -570,7 +570,7 @@ export function GoalsView() {
               <div className="flex items-center justify-between"><strong>Task filters</strong><Button type="button" size="xs" variant="ghost" onClick={clearViewFilters}>Clear all</Button></div>
               <div className="grid gap-2">
                 <FilterChoices label="Quick filters" options={[{value:"decisions",label:"Decisions"},{value:"ready",label:"Ready"},{value:"active",label:"Active"}]} selected={quick} onToggle={(key) => setPrefs({ quick: quick.includes(key) ? quick.filter((v) => v !== key) : [...quick, key] })} />
-                {([['goals', 'Goal', goalOptions], ['states', 'State', stateOptions], ['stages', 'Stage', [...stageOptions, {value:'-',label:'No stage / malformed'}]], ['owners', 'Owner', [{value:'-',label:'Unassigned'}, ...personOptions]], ['priorities', 'Priority', priorities]] as [GoalFilterKey, string, SearchOption[]][]).map(([key,label,options]) => <FilterChoices key={key} label={label} options={options} selected={filters[key]} onToggle={(value) => changeFilter(key,value)} />)}
+                {([['goals', 'Goal', goalOptions], ['states', 'State', stateOptions], ['stages', 'Stage', stageOptions], ['owners', 'Owner', [{value:'-',label:'Unassigned'}, ...personOptions]], ['priorities', 'Priority', priorities]] as [GoalFilterKey, string, SearchOption[]][]).map(([key,label,options]) => <FilterChoices key={key} label={label} options={options} selected={filters[key]} onToggle={(value) => changeFilter(key,value)} />)}
               </div>
             </PopoverContent>
           </Popover>

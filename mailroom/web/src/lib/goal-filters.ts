@@ -5,7 +5,7 @@ export type FilterableTask = { goal: string; state: string; stage: string; owner
 export function matchesGoalFilters(row: FilterableTask, filters: GoalFilters, quick: string[]): boolean {
   return (!filters.goals.length || filters.goals.includes(row.goal)) &&
     (!filters.states.length || filters.states.includes(row.state)) &&
-    (!filters.stages.length || filters.stages.includes(row.stage || '-') || (filters.stages.includes('Unstaged') && (row.stage === 'Inbox' || row.stage === 'Assign'))) &&
+    (!filters.stages.length || filters.stages.includes(row.stage || '-') || (filters.stages.includes('Unstaged') && !['Stage', 'Run', 'Review', 'Done'].includes(row.stage))) &&
     (!filters.owners.length || filters.owners.includes(row.owner || '-')) &&
     (!filters.priorities.length || filters.priorities.includes(row.priority || 'normal')) &&
     (!quick.length || (quick.includes('decisions') && row.decision) ||

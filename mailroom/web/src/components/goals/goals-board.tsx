@@ -26,7 +26,6 @@ import {
 } from "@/lib/format";
 import { HoverTip } from "@/components/ui/tooltip";
 import {
-  GOALS_BOARD_DESKTOP_COLS_6,
   GOALS_BOARD_GRID_CLS,
 } from "@/components/mailroom/page-skeletons";
 import { cn } from "@/lib/utils";
@@ -363,8 +362,7 @@ export function GoalsBoard({
   onOpenFiles,
 }: GoalsBoardProps) {
   const grouped = buildGoalsBoardColumns(tasks);
-  const unstaged = grouped.unstaged;
-  const columns = [{ ...grouped.columns[0], items: [...grouped.columns[0].items, ...grouped.columns[1].items] }, ...grouped.columns.slice(2)];
+  const columns = [{ ...grouped.columns[0], items: [...grouped.columns[0].items, ...grouped.columns[1].items, ...grouped.unstaged] }, ...grouped.columns.slice(2)];
 
   return (
     <div
@@ -372,56 +370,16 @@ export function GoalsBoard({
       aria-label="Pipeline stages board"
       className={cn(
         GOALS_BOARD_GRID_CLS,
-        !constrained && (unstaged.length > 0 ? GOALS_BOARD_DESKTOP_COLS_6 : "min-[1100px]:grid-flow-row min-[1100px]:grid-cols-5 min-[1100px]:auto-cols-auto min-[1100px]:overflow-x-visible"),
+        !constrained && "min-[1100px]:grid-flow-row min-[1100px]:grid-cols-5 min-[1100px]:auto-cols-auto min-[1100px]:overflow-x-visible",
       )}
     >
-      {unstaged.length > 0 && (
-        <section
-          data-stage-column="unstaged"
-          aria-label="Needs stage"
-          className="order-last flex h-full min-h-0 min-w-0 flex-col gap-2 overflow-hidden rounded-xl border border-amber-500/40 bg-amber-500/5 p-2"
-        >
-          <header className="flex shrink-0 items-center justify-between gap-1.5 px-0.5">
-            <div className="flex items-center gap-1">
-              <Badge
-                variant="outline"
-                className="border-amber-500/50 bg-amber-500/15 text-amber-800 dark:text-amber-300"
-              >
-                Needs stage
-              </Badge>
-            </div>
-            <Badge variant="secondary" className="tabular-nums">
-              {unstaged.length}
-            </Badge>
-          </header>
-          <p className="shrink-0 px-0.5 text-[11px] text-amber-800 dark:text-amber-300">
-            Unprefixed or malformed D38 [Stage] tag
-          </p>
-          <div data-stage-scroll="unstaged" className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-0.5">
-            {unstaged.map(({ task, parsed }) => (
-              <BoardCard
-                key={task.id}
-                task={task}
-                parsed={parsed}
-                selectedId={selectedId}
-                admin={admin}
-                busy={busy}
-                onSelect={onSelect}
-                onChangePriority={onChangePriority}
-                onOpenFiles={onOpenFiles}
-              />
-            ))}
-          </div>
-        </section>
-      )}
-
       {columns.map((col, idx) => {
         const blockedCount = col.items.filter(({ task }) => task.state === "blocked").length;
         const meta = TASK_STAGE_META[col.stage];
         return (
           <section
             key={col.stage}
-            data-stage-column={col.stage}
+            data-stage-column={idx === 0 ? "unstaged" : col.stage}
             aria-label={`Stage ${idx + 1}: ${idx === 0 ? "Unstaged" : meta.label}`}
             className="flex h-full min-h-0 min-w-0 flex-col gap-2 overflow-hidden rounded-xl border bg-muted/25 p-2"
           >
@@ -442,12 +400,12 @@ export function GoalsBoard({
                   </Badge>
                 </div>
               </div>
-              <HoverTip label={meta.description}>
-                <p className="truncate text-[11px] text-muted-foreground">{idx === 0 ? "Inbox and Assign" : meta.description}</p>
+              <HoverTip label={idx === 0 ? "Inbox, Assign, untagged and malformed" : meta.description}>
+                <p className="truncate text-[11px] text-muted-foreground">{idx === 0 ? "Inbox, Assign and other tasks" : meta.description}</p>
               </HoverTip>
             </header>
             {col.items.length > 0 ? (
-              <div data-stage-scroll={col.stage} className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-0.5">
+              <div data-stage-scroll={idx === 0 ? "unstaged" : col.stage} className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-0.5">
                 {col.items.map(({ task, parsed }) => (
                   <BoardCard
                     key={task.id}
