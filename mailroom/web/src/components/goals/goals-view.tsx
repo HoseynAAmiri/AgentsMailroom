@@ -15,7 +15,7 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/
 import { DropdownMenu, DropdownMenuContent, DropdownMenuCheckboxItem, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { emptyGoalFilters, matchesGoalFilters, type GoalFilters, type GoalFilterKey } from "@/lib/goal-filters";
+import { emptyGoalFilters, matchesGoalFilters, normalizeStageFilter, type GoalFilters, type GoalFilterKey } from "@/lib/goal-filters";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SearchableSelect, type SearchOption } from "@/components/ui/searchable-select";
 import { HoverTip } from "@/components/ui/tooltip";
@@ -85,11 +85,11 @@ function normalizeGoalsPrefs(value: unknown): GoalsPrefs {
     openIds: Array.isArray(raw.openIds) ? raw.openIds.filter((id): id is string => typeof id === "string") : [],
     selectedId: typeof raw.selectedId === "string" ? raw.selectedId : "",
     filters: raw.filters && typeof raw.filters === "object" ? Object.fromEntries(
-      Object.keys(emptyGoalFilters()).map((key) => [key, Array.isArray(raw.filters?.[key as GoalFilterKey]) ? [...new Set(raw.filters![key as GoalFilterKey].filter((v): v is string => typeof v === "string").map((v) => key === "stages" && (v === "Inbox" || v === "Assign") ? "Unstaged" : v))] : []]),
+      Object.keys(emptyGoalFilters()).map((key) => [key, Array.isArray(raw.filters?.[key as GoalFilterKey]) ? [...new Set(raw.filters![key as GoalFilterKey].filter((v): v is string => typeof v === "string").map((v) => key === "stages" ? normalizeStageFilter(v) : v))] : []]),
     ) as GoalFilters : {
       goals: [viewMode === "board" ? raw.boardGoal : raw.goalFilter].filter((x): x is string => typeof x === "string" && !!x),
       states: [raw.stateFilter].filter((x): x is string => typeof x === "string" && !!x),
-      stages: [raw.stageFilter].filter((x): x is string => typeof x === "string" && !!x).map((v) => v === "Inbox" || v === "Assign" || v === "-" ? "Unstaged" : v),
+      stages: [raw.stageFilter].filter((x): x is string => typeof x === "string" && !!x).map((v) => normalizeStageFilter(v)),
       owners: [raw.ownerFilter].filter((x): x is string => typeof x === "string" && !!x),
       priorities: [raw.priorityFilter].filter((x): x is string => typeof x === "string" && !!x),
     },

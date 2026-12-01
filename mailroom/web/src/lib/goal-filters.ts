@@ -1,5 +1,6 @@
 export type GoalFilterKey = 'goals' | 'states' | 'stages' | 'owners' | 'priorities';
 export type GoalFilters = Record<GoalFilterKey, string[]>;
+export function normalizeStageFilter(value: string): string { return ['Inbox', 'Assign', '-'].includes(value) ? 'Unstaged' : value; }
 export const emptyGoalFilters = (): GoalFilters => ({ goals: [], states: [], stages: [], owners: [], priorities: [] });
 export type FilterableTask = { goal: string; state: string; stage: string; owner: string; priority: string; decision: boolean; ready: boolean; active: boolean };
 export function matchesGoalFilters(row: FilterableTask, filters: GoalFilters, quick: string[]): boolean {
