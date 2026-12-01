@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, Check, ChevronDown, ChevronRight, Copy, FileText, Folder, FolderOpen, RefreshCw } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, ChevronRight, Copy, FileText, Folder, FolderOpen, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -165,56 +165,29 @@ function RepoFolderBody({
       <div className="flex min-w-0 flex-wrap items-center gap-1.5 rounded-lg border bg-muted/30 px-2 py-1.5">
         <Button
           type="button"
-          size="xs"
+          size="icon-xs"
           variant="outline"
           disabled={!canGoUp}
-          aria-label="Up one folder"
+          aria-label="Back to the parent folder"
+          title="Back"
+          className="size-8 touch:size-10"
           onClick={() => setCurrentPath(parentWithinRoot)}
         >
-          <ArrowUp className="size-3.5" aria-hidden="true" />
-          Up
+          <ArrowLeft className="size-4" aria-hidden="true" />
         </Button>
-        <nav aria-label="Folder breadcrumbs" className="flex min-w-0 flex-1 flex-wrap items-center gap-1 text-xs">
-          <Button
-            type="button"
-            size="xs"
-            variant={subParts.length === 0 ? "secondary" : "ghost"}
-            className="h-6 max-w-full px-1.5 font-mono text-xs"
-            onClick={() => setCurrentPath(rootPath)}
-          >
-            <span className="truncate">{title ?? rootPath}</span>
-          </Button>
-          {subParts.map((part, idx) => {
-            const target = `${rootPath}/${subParts.slice(0, idx + 1).join("/")}`;
-            const isLast = idx === subParts.length - 1;
-            return (
-              <span key={target} className="inline-flex items-center gap-1">
-                <ChevronRight className="size-3 text-muted-foreground" aria-hidden="true" />
-                <Button
-                  type="button"
-                  size="xs"
-                  variant={isLast ? "secondary" : "ghost"}
-                  className="h-6 px-1.5 font-mono text-xs"
-                  onClick={() => setCurrentPath(target)}
-                >
-                  {part}
-                </Button>
-              </span>
-            );
-          })}
-        </nav>
+        <span className="flex-1" aria-hidden="true" />
         <Button
           type="button"
           size="xs"
           variant="outline"
           disabled={copyDisabled}
           data-copy-folder-path="dialog"
-          title={loading ? "Resolving folder path…" : resolvedAbsPath ? `Copy folder path: ${resolvedAbsPath}` : "Absolute folder path unavailable"}
-          className="h-6 gap-1 px-2 text-xs"
+          title={loading ? "Resolving path…" : resolvedAbsPath ? `Copy path: ${resolvedAbsPath}` : "Absolute path unavailable"}
+          className="h-8 gap-1 px-2.5 text-xs touch:h-10"
           onClick={() => void handleCopyCurrentFolder()}
         >
           {copiedHere ? <Check className="size-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" /> : <Copy className="size-3.5" aria-hidden="true" />}
-          {copiedHere ? "Copied" : "Copy folder path"}
+          {copiedHere ? "Copied" : "Copy path"}
         </Button>
         <Button
           type="button"
@@ -222,6 +195,7 @@ function RepoFolderBody({
           variant="ghost"
           aria-label="Refresh folder"
           title="Refresh"
+          className="size-8 touch:size-10"
           onClick={() => setReloadTick((n) => n + 1)}
         >
           <RefreshCw className={loading ? "size-3.5 animate-spin" : "size-3.5"} aria-hidden="true" />
