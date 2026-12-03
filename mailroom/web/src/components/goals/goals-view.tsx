@@ -578,7 +578,38 @@ export function GoalsView() {
           <div className="flex min-w-0 max-w-48 flex-1 items-center gap-1 overflow-hidden">{Object.entries(filters).flatMap(([key, values]) => values.map((value) => ({key: key as GoalFilterKey, value}))).slice(0, 2).map(({key,value}) => <button type="button" key={`${key}:${value}`} onClick={() => changeFilter(key,value)} aria-label={`Remove ${key} ${value}`} className="inline-flex max-w-24 shrink-0 items-center gap-1 truncate rounded-full bg-muted px-2 py-1 text-xs">{value}<X className="size-3" /></button>)}{Object.values(filters).flat().length > 2 && <span className="shrink-0 text-xs">+{Object.values(filters).flat().length - 2}</span>}</div>
           <TaskProgressBar inline dataAttr={{ "data-overall-progress": "true" }} summary={headerProgress} label={progressLabel} />
         </>}
-        {admin && data && <><Button size="sm" variant="outline" className="h-8" onClick={() => openEditor("goal")}><Plus /> Goal</Button><Button size="sm" className="h-8" disabled={!data.goals.length} onClick={() => openEditor("task")}><Plus /> Task</Button></>}
+        {admin && data && (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  size="sm"
+                  data-goals-add-trigger="true"
+                  className="h-8 shrink-0 px-2.5 aria-expanded:ring-2 aria-expanded:ring-ring/40"
+                >
+                  <Plus aria-hidden="true" /> Add
+                </Button>
+              }
+            />
+            <DropdownMenuContent align="end" className="w-36" data-goals-add-menu="true">
+              <DropdownMenuItem
+                className="touch:min-h-11"
+                data-goals-add-item="goal"
+                onClick={() => openEditor("goal")}
+              >
+                Goal
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                className="touch:min-h-11"
+                data-goals-add-item="task"
+                disabled={!data.goals.length}
+                onClick={() => openEditor("task")}
+              >
+                Task
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
       </header>
       {error && <div role="alert" className="shrink-0 border-b px-3 py-2 text-sm text-destructive">{error}</div>}
       {data ? (

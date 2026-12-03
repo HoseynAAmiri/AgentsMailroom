@@ -300,7 +300,7 @@ export function GoalsSkeleton({
         <Bone className="h-7 w-28 rounded-md" />
         <Bone className="size-7 rounded-md" />
         <Bone className="ml-auto h-3 w-24 rounded-full" />
-        {admin && <><Bone className="h-8 w-[4.5rem] rounded-md" /><Bone className="h-8 w-[4.5rem] rounded-md" /></>}
+        {admin && <Bone className="h-8 w-[4.25rem] rounded-md" />}
       </header>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col px-3 pt-2 pb-2 sm:px-5 sm:pt-3">
         {board ? (
