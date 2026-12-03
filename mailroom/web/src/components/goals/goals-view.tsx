@@ -22,7 +22,7 @@ import { HoverTip } from "@/components/ui/tooltip";
 import { useBackLayer } from "@/hooks/use-back-layer";
 import { useLocalStorage } from "@/hooks/use-bus";
 import { api, fileHref } from "@/lib/api";
-import { GOAL_STATE_STYLE, PRIORITY_STYLE, TASK_STAGES, extractTaskDocLinks, isTaskInProgress, isTaskReadyNext, parseTaskStage, plainTaskTitle, resolveTaskFilesFolder, sortTasksByPriority, summarizeTaskProgress, type TaskDocFolder, type TaskProgressSummary } from "@/lib/format";
+import { GOAL_STATE_STYLE, PRIORITY_STYLE, TASK_STAGES, extractTaskDocLinks, isTaskInProgress, isTaskReadyNext, parseTaskStage, plainTaskTitle, resolveTaskFilesFolder, shouldReplaceTracker, sortTasksByPriority, summarizeTaskProgress, type TaskDocFolder, type TaskProgressSummary } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useMailroom } from "@/components/mailroom/context";
 import {
@@ -33,7 +33,7 @@ import {
 import { DecisionBadge, GoalsBoard, PriorityFlagControl, StageBadge, StateBadge, shouldHideStateBadge, titleParts, type GoalSummary as Goal, type GoalTask as Task, type TaskPriority } from "@/components/goals/goals-board";
 import { CopyFolderPathAction, OpenFolderAction, RepoFolderDialog } from "@/components/viewer/repo-folder-dialog";
 
-interface Tracker { goals: Goal[]; tasks: Task[]; order_revision: number; revision: number }
+interface Tracker { goals: Goal[]; tasks: Task[]; order_revision: number; revision: number; file_sync?: { synced_at?: string } }
 interface Evidence {
   events: { id: string; from: string; subject?: string; task_id?: string; excerpt: string; type: string }[];
   files: string[];
@@ -312,7 +312,7 @@ export function GoalsView() {
   const [data, setData] = useState<Tracker>();
   const [error, setError] = useState("");
   const [storedPrefs, setStoredPrefs] = useLocalStorage<unknown>("mr-goals-view", null);
-  const prefs = normalizeGoalsPrefs(storedPrefs);
+  const prefs = useMemo(() => normalizeGoalsPrefs(storedPrefs), [storedPrefs]);
   const { viewMode, filters, quick, openIds } = prefs;
   const setPrefs = useCallback((partial: Partial<GoalsPrefs>) => {
     setStoredPrefs((prev: unknown) => normalizeGoalsPrefs({ ...normalizeGoalsPrefs(prev), ...partial }));
@@ -340,7 +340,7 @@ export function GoalsView() {
     try {
       const result = await request<Tracker>("/api/todo");
       if (!signal?.aborted) {
-        setData((previous) => !previous || result.revision > previous.revision ? result : previous);
+        setData((previous) => shouldReplaceTracker(previous, result) ? result : previous);
         setError("");
       }
     } catch (cause) {
