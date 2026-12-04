@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
+import "pdfjs-dist/web/pdf_viewer.css";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Check, ChevronDown, Download, ExternalLink, File as FileIcon, Loader2, Maximize, Minus, Plus, WrapText, X } from "lucide-react";
@@ -26,7 +27,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ZOOM_MENU_PRESETS, isFitZoom, steppedPercent, zoomForPercent, zoomPercent } from "@/lib/zoom";
-import { PdfPageCache, shouldTriggerPdfRender } from "@/lib/pdf-cache";
+import { shouldUseNativePdfEmbed } from "@/lib/pdf-mode";
 import { useMailroom, type ViewedFile } from "@/components/mailroom/context";
 
 const MIN_ZOOM = 0.25;
@@ -379,387 +380,127 @@ function ImageView({
 
 type PdfDoc = import("pdfjs-dist").PDFDocumentProxy;
 
-const PDF_MAX_PAGES = 200;
-const PDF_NEAR_MARGIN = "600px 0px";
-
-function setsEqual(a: ReadonlySet<number>, b: ReadonlySet<number>): boolean {
-  if (a.size !== b.size) return false;
-  for (const v of a) {
-    if (!b.has(v)) return false;
-  }
-  return true;
+const subscribeNoop = () => () => {};
+const getServerPdfMode = (): "pending" => "pending";
+function getClientPdfMode(): "native" | "pdfjs" {
+  return shouldUseNativePdfEmbed({
+    pdfViewerEnabled: Boolean(navigator.pdfViewerEnabled),
+    isForceTouch: document.documentElement.classList.contains("force-touch"),
+    isCoarsePointer: window.matchMedia("(pointer: coarse)").matches,
+  })
+    ? "native"
+    : "pdfjs";
 }
 
-interface PdfPageProps {
-  doc: PdfDoc;
-  n: number;
-  width: number;
-  zoom: number;
-  settledZoom: number;
-  aspect: number;
-  isNear: boolean;
-  isVisible: boolean;
-  cache: PdfPageCache<HTMLCanvasElement>;
-  nearPagesRef: RefObject<Set<number>>;
-  onAspect: (page: number, aspect: number) => void;
-  onRenderComplete: () => void;
-  registerEl: (page: number, el: HTMLCanvasElement | null) => void;
-}
-
-function PdfPage({
-  doc,
-  n,
-  width,
-  zoom,
-  settledZoom,
-  aspect,
-  isNear,
-  isVisible,
-  cache,
-  nearPagesRef,
-  onAspect,
-  onRenderComplete,
-  registerEl,
-}: PdfPageProps) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const lastBlittedRef = useRef<HTMLCanvasElement | null>(null);
-  const rendersRef = useRef(0);
-
-  const setRef = useCallback(
-    (el: HTMLCanvasElement | null) => {
-      canvasRef.current = el;
-      registerEl(n, el);
-    },
-    [n, registerEl],
-  );
-
-  useEffect(() => {
-    const c = canvasRef.current;
-    if (!c) return;
-
-    const blit = (source: HTMLCanvasElement, sourceZoom: number, stateLabel: "cached" | "rendered") => {
-      if (lastBlittedRef.current === source && c.width === source.width && c.height === source.height) {
-        c.dataset.pdfState = stateLabel;
-        return;
-      }
-      c.width = source.width;
-      c.height = source.height;
-      const ctx = c.getContext("2d");
-      if (ctx) {
-        ctx.clearRect(0, 0, c.width, c.height);
-        ctx.drawImage(source, 0, 0);
-      }
-      lastBlittedRef.current = source;
-      c.dataset.pdfState = stateLabel;
-      c.dataset.pdfRenderZoom = String(sourceZoom);
-    };
-
-    if (!isNear) {
-      if (c.width !== 0 || c.height !== 0) {
-        c.width = 0;
-        c.height = 0;
-      }
-      lastBlittedRef.current = null;
-      c.dataset.pdfState = cache.peek(n) ? "cached" : "empty";
-      return;
-    }
-
-    const cached = cache.get(n);
-    if (cached) {
-      blit(cached.bitmap, cached.zoom, "cached");
-    }
-
-    if (!shouldTriggerPdfRender({ isNear, isVisible, cached, settledZoom, width })) {
-      return;
-    }
-
-    let task: { cancel: () => void; promise: Promise<void> } | null = null;
-    let dead = false;
-    let offscreen: HTMLCanvasElement | null = null;
-
-    void doc
-      .getPage(n)
-      .then((page) => {
-        if (dead || !canvasRef.current) return;
-        const base = page.getViewport({ scale: 1 });
-        const pageAspect = base.height / base.width;
-        onAspect(n, pageAspect);
-        const dpr = Math.min(window.devicePixelRatio || 1, 3);
-        const scale = Math.min((width * settledZoom * dpr) / base.width, 4096 / base.width);
-        const vp = page.getViewport({ scale });
-        offscreen = document.createElement("canvas");
-        offscreen.width = Math.max(1, Math.floor(vp.width));
-        offscreen.height = Math.max(1, Math.floor(vp.height));
-        task = page.render({ canvas: offscreen, viewport: vp });
-        return task.promise.then(() => {
-          if (dead || !canvasRef.current || !offscreen) return;
-          cache.set(
-            n,
-            {
-              bitmap: offscreen,
-              zoom: settledZoom,
-              width,
-              pixelWidth: offscreen.width,
-              pixelHeight: offscreen.height,
-              aspect: pageAspect,
-            },
-            nearPagesRef.current,
-          );
-          rendersRef.current += 1;
-          canvasRef.current.dataset.pdfRenders = String(rendersRef.current);
-          blit(offscreen, settledZoom, "rendered");
-          offscreen = null;
-          onRenderComplete();
-        });
-      })
-      .catch(() => {
-        if (offscreen) {
-          offscreen.width = 0;
-          offscreen.height = 0;
-          offscreen = null;
-        }
-      });
-
-    return () => {
-      dead = true;
-      task?.cancel();
-      if (offscreen) {
-        offscreen.width = 0;
-        offscreen.height = 0;
-        offscreen = null;
-      }
-    };
-  }, [doc, n, width, settledZoom, isNear, isVisible, cache, nearPagesRef, onAspect, onRenderComplete]);
-
-  const w = width * zoom;
-  return (
-    <canvas
-      ref={setRef}
-      data-pdf-page={n}
-      data-pdf-near={isNear ? "true" : "false"}
-      data-pdf-visible={isVisible ? "true" : "false"}
-      data-pdf-renders="0"
-      data-pdf-state="empty"
-      className="mx-auto block bg-white shadow-md"
-      style={{ width: w, height: w * aspect }}
-    />
-  );
-}
-
-function PdfView({ src, zoom, setZoom, onFitRatio }: { src: string; zoom: number; setZoom: (z: number) => void; onFitRatio: (r: number) => void }) {
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const [doc, setDoc] = useState<PdfDoc | null>(null);
+function PdfView({ src, name }: { src: string; name: string }) {
+  const mode = useSyncExternalStore(subscribeNoop, getClientPdfMode, getServerPdfMode);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const viewerRef = useRef<HTMLDivElement>(null);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [width, setWidth] = useState(0);
-  const [settledZoom, setSettledZoom] = useState(zoom);
-  const [defaultAspect, setDefaultAspect] = useState(1.414);
-  const [aspects, setAspects] = useState<Record<number, number>>({});
-  const [nearPages, setNearPages] = useState<Set<number>>(() => new Set<number>());
-  const [visiblePages, setVisiblePages] = useState<Set<number>>(() => new Set<number>());
-
-  const nearPagesRef = useRef(nearPages);
-  const pageElsRef = useRef(new Map<number, HTMLCanvasElement>());
-  const nearObsRef = useRef<IntersectionObserver | null>(null);
-  const visObsRef = useRef<IntersectionObserver | null>(null);
-  const totalRendersRef = useRef(0);
-  const [cache] = useState(
-    () =>
-      new PdfPageCache<HTMLCanvasElement>({
-        maxEntries: 24,
-        maxPixels: 64_000_000,
-        onEvict: (_page, entry) => {
-          entry.bitmap.width = 0;
-          entry.bitmap.height = 0;
-        },
-      }),
-  );
-
-  usePinchZoom(scrollRef, zoom, setZoom, "canvas");
-
-  // Single debounced zoom settle across all pages; CSS sizing scales cached bitmaps smoothly during zoom.
-  useEffect(() => {
-    const t = setTimeout(() => setSettledZoom(zoom), 180);
-    return () => clearTimeout(t);
-  }, [zoom]);
 
   useEffect(() => {
+    if (mode !== "pdfjs") return;
+    const container = containerRef.current;
+    const viewer = viewerRef.current;
+    if (!container || !viewer) return;
+
     let dead = false;
-    let loaded: PdfDoc | null = null;
+    let doc: PdfDoc | null = null;
+    let loadingTask: { promise: Promise<PdfDoc>; destroy: () => Promise<void> } | null = null;
+    let ro: ResizeObserver | null = null;
+    let pdfViewer: import("pdfjs-dist/web/pdf_viewer.mjs").PDFViewer | null = null;
+    let linkService: import("pdfjs-dist/web/pdf_viewer.mjs").PDFLinkService | null = null;
+
     void (async () => {
       try {
-        const pdfjs = await import("pdfjs-dist");
+        const [pdfjs, pdfjsViewer] = await Promise.all([
+          import("pdfjs-dist"),
+          import("pdfjs-dist/web/pdf_viewer.mjs"),
+        ]);
+        if (dead) return;
+
         pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
-        loaded = await pdfjs.getDocument({ url: src }).promise;
-        if (dead) void loaded.cleanup();
-        else {
-          totalRendersRef.current = 0;
-          if (scrollRef.current) scrollRef.current.dataset.pdfRendersTotal = "0";
-          setAspects({});
-          setDefaultAspect(1.414);
-          setDoc(loaded);
-        }
-      } catch (err) {
-        if (!dead) setError(err instanceof Error ? err.message : String(err));
-      }
-    })();
-    return () => {
-      dead = true;
-      void loaded?.cleanup();
-    };
-  }, [src]);
+        const eventBus = new pdfjsViewer.EventBus();
+        const links = new pdfjsViewer.PDFLinkService({ eventBus });
+        const instance = new pdfjsViewer.PDFViewer({
+          container,
+          viewer,
+          eventBus,
+          linkService: links,
+        });
+        links.setViewer(instance);
+        pdfViewer = instance;
+        linkService = links;
 
-  useEffect(() => {
-    return () => {
-      cache.clear();
-    };
-  }, [doc, cache]);
+        eventBus.on("pagesinit", () => {
+          if (!dead) instance.currentScaleValue = "page-width";
+        });
 
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    // fit = the page fills the viewer width (minus the p-3 padding)
-    const ro = new ResizeObserver(() => setWidth(Math.max(el.clientWidth - 24, 0)));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-
-  // fit ratio = fitted page width / page width at actual size (PDF points at 96 dpi, as in desktop viewers)
-  useEffect(() => {
-    if (!doc || !width) return;
-    let dead = false;
-    void doc.getPage(1).then((page) => {
-      if (dead) return;
-      const base = page.getViewport({ scale: 1 });
-      const firstAspect = base.height / base.width;
-      if (Number.isFinite(firstAspect) && firstAspect > 0) {
-        setDefaultAspect(firstAspect);
-      }
-      const natural = base.width * (96 / 72);
-      if (natural > 0) onFitRatio(width / natural);
-    });
-    return () => {
-      dead = true;
-    };
-  }, [doc, width, onFitRatio]);
-
-  // Observe visible pages (rootMargin 0px) and near-viewport buffer pages (rootMargin 600px 0px).
-  const hasContent = Boolean(doc && width);
-  useEffect(() => {
-    const root = scrollRef.current;
-    if (!root || !hasContent) return;
-
-    const nearTracked = new Set<number>();
-    const visTracked = new Set<number>();
-
-    const makeObserver = (margin: string, tracked: Set<number>, commit: (next: Set<number>) => void) =>
-      new IntersectionObserver(
-        (entries) => {
-          let changed = false;
-          for (const entry of entries) {
-            const pageAttr = (entry.target as HTMLElement).dataset.pdfPage;
-            const page = pageAttr ? Number(pageAttr) : 0;
-            if (!page) continue;
-            if (entry.isIntersecting) {
-              if (!tracked.has(page)) {
-                tracked.add(page);
-                changed = true;
-              }
-            } else if (tracked.delete(page)) {
-              changed = true;
+        let lastWidth = container.clientWidth;
+        ro = new ResizeObserver(() => {
+          const w = container.clientWidth;
+          if (w > 0 && Math.abs(w - lastWidth) > 2) {
+            lastWidth = w;
+            if (instance.currentScaleValue === "page-width") {
+              instance.currentScaleValue = "page-width";
             }
           }
-          if (changed) commit(new Set(tracked));
-        },
-        { root, rootMargin: margin, threshold: 0 },
-      );
+        });
+        ro.observe(container);
 
-    const nearObs = makeObserver(PDF_NEAR_MARGIN, nearTracked, (next) => {
-      setNearPages((prev) => {
-        if (setsEqual(prev, next)) return prev;
-        nearPagesRef.current = next;
-        return next;
-      });
-    });
-    const visObs = makeObserver("0px", visTracked, (next) => {
-      setVisiblePages((prev) => (setsEqual(prev, next) ? prev : next));
-    });
-
-    nearObsRef.current = nearObs;
-    visObsRef.current = visObs;
-    for (const el of pageElsRef.current.values()) {
-      nearObs.observe(el);
-      visObs.observe(el);
-    }
+        loadingTask = pdfjs.getDocument({ url: src });
+        doc = await loadingTask.promise;
+        if (dead) {
+          void doc.cleanup();
+          return;
+        }
+        instance.setDocument(doc);
+        links.setDocument(doc, null);
+        setLoading(false);
+      } catch (err) {
+        if (!dead) {
+          setError(err instanceof Error ? err.message : String(err));
+          setLoading(false);
+        }
+      }
+    })();
 
     return () => {
-      nearObs.disconnect();
-      visObs.disconnect();
-      nearObsRef.current = null;
-      visObsRef.current = null;
+      dead = true;
+      ro?.disconnect();
+      pdfViewer?.setDocument(null as never);
+      linkService?.setDocument(null, null);
+      void doc?.cleanup();
+      void loadingTask?.destroy();
     };
-  }, [hasContent, doc]);
+  }, [src, mode]);
 
-  const registerEl = useCallback((page: number, el: HTMLCanvasElement | null) => {
-    const prev = pageElsRef.current.get(page);
-    if (prev && prev !== el) {
-      nearObsRef.current?.unobserve(prev);
-      visObsRef.current?.unobserve(prev);
-      pageElsRef.current.delete(page);
-    }
-    if (el) {
-      pageElsRef.current.set(page, el);
-      nearObsRef.current?.observe(el);
-      visObsRef.current?.observe(el);
-    }
-  }, []);
+  if (mode === "pending") {
+    return (
+      <div className="h-full bg-muted/40">
+        <Centered><Loader2 className="size-6 animate-spin text-muted-foreground" /></Centered>
+      </div>
+    );
+  }
 
-  const onAspect = useCallback((page: number, aspect: number) => {
-    setAspects((prev) => (prev[page] === aspect ? prev : { ...prev, [page]: aspect }));
-  }, []);
-
-  const onRenderComplete = useCallback(() => {
-    totalRendersRef.current += 1;
-    if (scrollRef.current) {
-      scrollRef.current.dataset.pdfRendersTotal = String(totalRendersRef.current);
-    }
-  }, []);
-
-  const pageCount = doc ? Math.min(doc.numPages, PDF_MAX_PAGES) : 0;
+  if (mode === "native") {
+    return <iframe src={src} title={name} data-pdf-mode="native" className="block h-full w-full border-0 bg-muted/40" />;
+  }
 
   return (
-    <div
-      ref={scrollRef}
-      data-pdf-pages={pageCount}
-      data-pdf-renders-total="0"
-      className="h-full overflow-auto bg-muted/40 p-3 [touch-action:pan-x_pan-y]"
-    >
-      {error ? (
-        <Centered>Could not open the PDF: {error}</Centered>
-      ) : !doc || !width ? (
-        <Centered><Loader2 className="size-6 animate-spin text-muted-foreground" /></Centered>
-      ) : (
-        <div className="flex w-max min-w-full flex-col items-center gap-3">
-          {Array.from({ length: pageCount }, (_, i) => {
-            const pageNum = i + 1;
-            return (
-              <PdfPage
-                key={pageNum}
-                doc={doc}
-                n={pageNum}
-                width={width}
-                zoom={zoom}
-                settledZoom={settledZoom}
-                aspect={aspects[pageNum] ?? defaultAspect}
-                isNear={nearPages.has(pageNum)}
-                isVisible={visiblePages.has(pageNum)}
-                cache={cache}
-                nearPagesRef={nearPagesRef}
-                onAspect={onAspect}
-                onRenderComplete={onRenderComplete}
-                registerEl={registerEl}
-              />
-            );
-          })}
+    <div className="relative h-full w-full bg-muted/40" data-pdf-mode="pdfjs">
+      <div ref={containerRef} className="absolute inset-0 overflow-auto">
+        <div ref={viewerRef} className="pdfViewer" />
+      </div>
+      {loading && !error && (
+        <div className="pointer-events-none absolute inset-0">
+          <Centered><Loader2 className="size-6 animate-spin text-muted-foreground" /></Centered>
+        </div>
+      )}
+      {error && (
+        <div className="absolute inset-0 bg-background/80">
+          <Centered>Could not open the PDF: {error}</Centered>
         </div>
       )}
     </div>
@@ -954,7 +695,7 @@ function FileViewerBody({ viewing }: { viewing: ViewedFile }) {
 
   const name = viewing.path.split("/").filter(Boolean).pop() || viewing.path;
   const kind = fileKind(name);
-  const ratio = kind === "image" || kind === "pdf" ? fitRatio : 1;
+  const ratio = kind === "image" ? fitRatio : 1;
   const percent = zoomPercent(zoom, ratio);
   const atFit = isFitZoom(zoom);
   const fitLabel = kind === "image" ? "Fit to screen" : "Fit to width";
@@ -1002,7 +743,7 @@ function FileViewerBody({ viewing }: { viewing: ViewedFile }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [step, fit, actual]);
 
-  const zoomable = kind !== "binary" && kind !== "audio" && kind !== "video";
+  const zoomable = kind !== "binary" && kind !== "audio" && kind !== "video" && kind !== "pdf";
 
   return (
     <>
@@ -1096,7 +837,7 @@ function FileViewerBody({ viewing }: { viewing: ViewedFile }) {
         {kind === "image" ? (
           <ImageView src={viewing.href} zoom={zoom} setZoom={setZoom} fitKey={fitKey} onFitRatio={onFitRatio} />
         ) : kind === "pdf" ? (
-          <PdfView src={viewing.href} zoom={zoom} setZoom={setZoom} onFitRatio={onFitRatio} />
+          <PdfView src={viewing.href} name={name} />
         ) : kind === "audio" ? (
           <AudioView src={viewing.href} />
         ) : kind === "video" ? (
