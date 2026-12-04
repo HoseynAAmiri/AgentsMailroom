@@ -806,6 +806,110 @@ class DbFileSyncTest(unittest.TestCase):
                 dev_pdf,
             )
 
+    def test_task_activity_tracks_edits_moves_links_and_content_only_doc_syncs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db = SqliteDatabase(root / "tasks.sqlite3", blob_dir=root / "blobs")
+            db.seed(
+                {"G1": (1, "Goal one")},
+                [("G1.1", "G1", 1, "Task one", " "), ("G1.2", "G1", 2, "Task two", " ")],
+                cutover=0,
+            )
+
+            with db.connect() as conn:
+                conn.execute(
+                    "UPDATE tasks SET updated=? WHERE id IN (?,?)",
+                    ("2026-12-01T00:00:00+00:00", "G1.1", "G1.2"),
+                )
+                conn.commit()
+
+            # Field edit and [Stage] move in next_action bump task activity.
+            state0 = db.list_state(include_links=False)
+            t1_0 = next(t for t in state0["tasks"] if t["id"] == "G1.1")
+            t2_0 = next(t for t in state0["tasks"] if t["id"] == "G1.2")
+            self.assertEqual(t1_0["activity"], "2026-12-01T00:00:00+00:00")
+            self.assertEqual(t2_0["activity"], "2026-12-01T00:00:00+00:00")
+
+            db.mutate(
+                {
+                    "action": "update",
+                    "id": "G1.1",
+                    "revision": t1_0["revision"],
+                    "next_action": "[Stage] Prepare run",
+                },
+                editor="a3",
+                owners={"a3"},
+            )
+            state1 = db.list_state(include_links=False)
+            t1_1 = next(t for t in state1["tasks"] if t["id"] == "G1.1")
+            self.assertGreater(t1_1["activity"], "2026-12-01T00:00:00+00:00")
+            self.assertEqual(t1_1["activity"], t1_1["updated"])
+
+            # Reset G1.1 & G1.2 to older timestamp before testing link/unlink and upsert_files.
+            old_ts = "2026-12-01T00:00:00+00:00"
+            with db.connect() as conn:
+                conn.execute("UPDATE tasks SET updated=? WHERE id IN (?,?)", (old_ts, "G1.1", "G1.2"))
+                conn.commit()
+
+            # Linking a file updates tasks.updated and activity; duplicate link is a no-op on updated.
+            doc_path = "docs/goals-and-tasks/G1/g1_1_one/dossier.md"
+            db.mutate({"action": "link", "id": "G1.1", "path": doc_path}, editor="a3", owners={"a3"})
+            state2 = db.list_state(include_links=False)
+            t1_2 = next(t for t in state2["tasks"] if t["id"] == "G1.1")
+            self.assertGreater(t1_2["updated"], old_ts)
+            self.assertEqual(t1_2["activity"], t1_2["updated"])
+
+            with db.connect() as conn:
+                conn.execute("UPDATE tasks SET updated=? WHERE id=?", (old_ts, "G1.1"))
+                conn.commit()
+            db.mutate({"action": "link", "id": "G1.1", "path": doc_path}, editor="a3", owners={"a3"})
+            t1_dup = next(t for t in db.list_state()["tasks"] if t["id"] == "G1.1")
+            self.assertEqual(t1_dup["updated"], old_ts)
+
+            # Upserting linked doc content raises activity above older tasks.updated (even without include_links).
+            time.sleep(0.02)
+            v1_bytes = b"# Dossier v1\n"
+            db.upsert_files(
+                [{"path": doc_path, "content": v1_bytes, "source_commit": "c1", "source_blob": "b1"}],
+                source_ref="origin/main",
+                source_commit="c1",
+                editor="sync",
+            )
+            state3 = db.list_state(include_links=False)
+            t1_3 = next(t for t in state3["tasks"] if t["id"] == "G1.1")
+            t2_3 = next(t for t in state3["tasks"] if t["id"] == "G1.2")
+            self.assertGreater(t1_3["activity"], old_ts)
+            self.assertEqual(t2_3["activity"], old_ts)
+            first_synced_at = db.get_file_record(doc_path)["synced_at"]
+
+            # If source_commit changes with identical sha256 & size, synced_at MUST stay preserved!
+            time.sleep(1.05)
+            db.upsert_files(
+                [{"path": doc_path, "content": v1_bytes, "source_commit": "c2", "source_blob": "b1"}],
+                source_ref="origin/main",
+                source_commit="c2",
+                editor="sync",
+            )
+            rec_after_commit_only = db.get_file_record(doc_path)
+            self.assertEqual(rec_after_commit_only["synced_at"], first_synced_at)
+            t1_commit_only = next(t for t in db.list_state()["tasks"] if t["id"] == "G1.1")
+            self.assertEqual(t1_commit_only["activity"], t1_3["activity"])
+
+            # Wait 1s so now() advances and test unlink + missing unlink.
+            with db.connect() as conn:
+                conn.execute("UPDATE tasks SET updated=? WHERE id=?", (old_ts, "G1.1"))
+                conn.commit()
+            db.mutate({"action": "unlink", "id": "G1.1", "path": doc_path}, editor="user", owners={"a3"})
+            t1_unlinked = next(t for t in db.list_state()["tasks"] if t["id"] == "G1.1")
+            self.assertGreater(t1_unlinked["updated"], old_ts)
+
+            with db.connect() as conn:
+                conn.execute("UPDATE tasks SET updated=? WHERE id=?", (old_ts, "G1.1"))
+                conn.commit()
+            db.mutate({"action": "unlink", "id": "G1.1", "path": doc_path}, editor="user", owners={"a3"})
+            t1_missing_unlink = next(t for t in db.list_state()["tasks"] if t["id"] == "G1.1")
+            self.assertEqual(t1_missing_unlink["updated"], old_ts)
+
 
 if __name__ == "__main__":
     unittest.main()

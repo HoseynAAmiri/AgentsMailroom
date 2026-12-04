@@ -125,6 +125,36 @@ def now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def _parse_iso_utc(stamp: str) -> datetime | None:
+    raw = (stamp or "").strip()
+    if not raw:
+        return None
+    try:
+        dt = datetime.fromisoformat(raw[:-1] + "+00:00" if raw.endswith("Z") else raw)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def _latest_timestamp(*stamps: str) -> str:
+    best_raw = ""
+    best_dt: datetime | None = None
+    for stamp in stamps:
+        raw = str(stamp or "").strip()
+        if not raw:
+            continue
+        parsed = _parse_iso_utc(raw)
+        if parsed is not None:
+            if best_dt is None or parsed > best_dt:
+                best_dt = parsed
+                best_raw = raw
+        elif not best_raw:
+            best_raw = raw
+    return best_raw
+
+
 def validate_sha256(value: Any, label: str = "sha256") -> str:
     text = str(value or "").strip().lower()
     if not SHA256_RE.fullmatch(text):
@@ -425,12 +455,21 @@ class SqliteDatabase(MailroomDatabase):
                        WHERE tasks.removed=0 AND goals.removed=0 ORDER BY goals.number, tasks.position"""
                 )
             ]
+            doc_activity: dict[str, str] = {}
+            if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='file_records'").fetchone():
+                for link_row in conn.execute(
+                    "SELECT links.task_id, file_records.synced_at FROM links JOIN file_records ON file_records.path = links.path"
+                ):
+                    tid = link_row["task_id"]
+                    doc_activity[tid] = _latest_timestamp(doc_activity.get(tid, ""), link_row["synced_at"] or "")
             if include_links:
                 links_by_task: dict[str, list[str]] = {}
                 for row in conn.execute("SELECT task_id, path FROM links ORDER BY task_id, path"):
                     links_by_task.setdefault(row["task_id"], []).append(row["path"])
                 for task in tasks:
                     task["links"] = links_by_task.get(task["id"], [])
+            for task in tasks:
+                task["activity"] = _latest_timestamp(task.get("updated") or "", doc_activity.get(task["id"], ""))
             sync_row = conn.execute("SELECT * FROM file_sync_state WHERE singleton=1").fetchone()
             file_count = conn.execute("SELECT COUNT(*) FROM file_records").fetchone()[0]
             file_sync = dict(sync_row) if sync_row else {
@@ -640,9 +679,11 @@ class SqliteDatabase(MailroomDatabase):
                 elif action in {"link", "unlink"}:
                     path = relative_file(values.get("path"))
                     if action == "link":
-                        conn.execute("INSERT OR IGNORE INTO links VALUES (?,?,?)", (key, path, editor))
+                        cur = conn.execute("INSERT OR IGNORE INTO links VALUES (?,?,?)", (key, path, editor))
                     else:
-                        conn.execute("DELETE FROM links WHERE task_id=? AND path=?", (key, path))
+                        cur = conn.execute("DELETE FROM links WHERE task_id=? AND path=?", (key, path))
+                    if cur.rowcount > 0:
+                        conn.execute("UPDATE tasks SET updated=?,editor=? WHERE id=?", (now(), editor, key))
                     result = {"id": key, "path": path}
                 else:
                     self._expected(values, "revision", row["revision"], row)
@@ -800,6 +841,12 @@ class SqliteDatabase(MailroomDatabase):
                     unchanged_paths += 1
                     continue
                 updated_paths += 1
+                content_changed = (
+                    prev is None
+                    or prev["sha256"] != rec["sha256"]
+                    or int(prev["size"]) != rec["size"]
+                )
+                row_synced_at = stamp if content_changed else (prev["synced_at"] or stamp)
                 conn.execute(
                     """INSERT INTO file_records(path,sha256,size,source_ref,source_commit,source_blob,synced_at,editor)
                        VALUES (?,?,?,?,?,?,?,?)
@@ -818,7 +865,7 @@ class SqliteDatabase(MailroomDatabase):
                         rec["source_ref"],
                         rec["source_commit"],
                         rec["source_blob"],
-                        stamp,
+                        row_synced_at,
                         rec["editor"],
                     ),
                 )

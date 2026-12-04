@@ -73,16 +73,22 @@ const GoalsView = dynamic(
 const GB_PER_GIB = 2 ** 30 / 1e9;
 
 function Clock() {
+  const { viewing } = useMailroom();
+  const paused = viewing !== null;
   const [t, setT] = useState("--:--:--");
   useEffect(() => {
+    if (paused) return;
     const format = new Intl.DateTimeFormat(undefined, {
       hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
     });
     const tick = () => setT(format.format(new Date()));
-    tick();
+    const immediate = setTimeout(tick, 0);
     const i = setInterval(tick, 1000);
-    return () => clearInterval(i);
-  }, []);
+    return () => {
+      clearTimeout(immediate);
+      clearInterval(i);
+    };
+  }, [paused]);
   return (
     <HoverTip label="Local time" side="bottom">
       <span className="inline-block w-[8ch] whitespace-nowrap font-mono text-xs tabular-nums text-muted-foreground">{t}</span>
@@ -436,7 +442,7 @@ function MailView({ loading = false }: { loading?: boolean }) {
 }
 
 function Shell() {
-  const { view, startCompose, snap, error } = useMailroom();
+  const { view, viewing, startCompose, snap, error } = useMailroom();
   const [booted, setBooted] = useState(false);
   useIsomorphicLayoutEffect(() => { setBooted(true); }, []);
   useEffect(() => {
@@ -459,7 +465,7 @@ function Shell() {
   return (
     <div className="mailroom-shell relative flex h-full max-h-dvh flex-col">
       <TopBar />
-      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+      <div className={cn("flex min-h-0 flex-1 flex-col md:flex-row", viewing && "pointer-events-none [contain:layout_style_paint]")}>
         <Rail />
         <main className="min-h-0 min-w-0 flex-1">
           {!booted ? (

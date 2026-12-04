@@ -25,7 +25,8 @@ export interface BusData {
 }
 
 /** Polls /api/snapshot; after the first full load it asks only for events after the last id it holds. */
-export function useBus(): BusData {
+export function useBus(options?: { paused?: boolean }): BusData {
+  const paused = Boolean(options?.paused);
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const [events, setEvents] = useState<BusEvent[]>([]);
   const [snapshotReceivedAt, setSnapshotReceivedAt] = useState<number | null>(null);
@@ -87,6 +88,7 @@ export function useBus(): BusData {
   }, []);
 
   useEffect(() => {
+    if (paused) return;
     let timer: ReturnType<typeof setInterval> | undefined;
     const onVisibilityChange = () => {
       clearInterval(timer);
@@ -100,7 +102,7 @@ export function useBus(): BusData {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [refresh]);
+  }, [refresh, paused]);
 
   const setUserState = useCallback((us: UserState) => {
     userStateVersion.current += 1;
@@ -119,12 +121,17 @@ export function useBus(): BusData {
   return { snap, events, snapshotReceivedAt, connected, error, refresh, setUserState, appendEvents };
 }
 
-export function useNow(intervalMs = 1000): number {
+export function useNow(intervalMs = 1000, paused = false): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
+    if (paused) return;
+    const immediate = setTimeout(() => setNow(Date.now()), 0);
     const t = setInterval(() => setNow(Date.now()), intervalMs);
-    return () => clearInterval(t);
-  }, [intervalMs]);
+    return () => {
+      clearTimeout(immediate);
+      clearInterval(t);
+    };
+  }, [intervalMs, paused]);
   return now;
 }
 

@@ -3,6 +3,7 @@ import { JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import { ThemeProvider } from "next-themes";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
+import { ScrollActivityObserver } from "@/components/mailroom/scroll-activity";
 import { THEME_COLOR, THEME_STORAGE_KEY } from "@/lib/theme";
 import "./globals.css";
 
@@ -42,6 +43,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="h-full">
         <ThemeProvider attribute="class" defaultTheme="dark" enableSystem={false} themes={["dark", "light"]} storageKey={THEME_STORAGE_KEY} disableTransitionOnChange>
           <TooltipProvider delay={300}>
+            <ScrollActivityObserver />
             {children}
             <Toaster closeButton />
           </TooltipProvider>

@@ -4,16 +4,20 @@ import type { Agent, BusEvent } from "./types";
 import type * as FormatModule from "./format";
 
 const {
+  splitMiddle,
   ACTIVE_MIN,
+  BOARD_COLUMN_KEYS,
   IDLE_MIN,
   MAX_FUTURE_SKEW_MS,
   PRIORITY_STYLE,
+  RECENT_TASK_WINDOW_MS,
   TASK_STAGES,
   TASK_STAGE_META,
   TASK_STAGE_STYLE,
   applyRoleLabelChange,
   applyRolePresetSelection,
   buildAgentUpsertPayload,
+  buildBoardGridTemplate,
   buildLastActivityMap,
   buildGoalsBoardColumns,
   effectiveState,
@@ -24,14 +28,20 @@ const {
   isOwnPresetDefaultPrompt,
   isTaskInProgress,
   isTaskReadyNext,
+  isTaskRecentlyUpdated,
   latestActivityTs,
+  nextRecentExpiryMs,
+  normalizeCollapsedBoardColumns,
   parseTaskStage,
   priorityRank,
   resolveActivityNow,
   resolveTaskFilesFolder,
+  shouldReplaceTracker,
   sortTasksByDoneTime,
   sortTasksByPriority,
   summarizeTaskProgress,
+  taskActivityTimestamp,
+  toggleCollapsedBoardColumn,
 } = (await import(new URL("./format.ts", import.meta.url).href)) as typeof FormatModule;
 
 const NOW = Date.parse("2026-11-19T08:00:00Z");
@@ -712,4 +722,108 @@ test("role preset helpers keep role, role_preset, and role_prompt synchronized",
   assert.equal(customSaved.role, "Custom Lead");
   assert.equal(customSaved.role_preset, null);
   assert.equal(customSaved.role_prompt, "Special prompt");
+});
+
+test("splitMiddle keeps the extension and the name start", () => {
+  const n = "2026-12-01_1624_a3_doc_sweep_inventory.md";
+  const { head, tail } = splitMiddle(n);
+  assert.equal(head + tail, n);
+  assert.equal(tail, "entory.md");
+  assert.ok(tail.endsWith(".md"));
+  assert.deepEqual(splitMiddle("short.md"), { head: "short.md", tail: "" });
+  const noExt = splitMiddle("Makefile_for_the_big_build");
+  assert.equal(noExt.tail, "_build");
+  // a long "extension" is not treated as one
+  assert.equal(splitMiddle("archive.verylongsuffixhere").tail, "ixhere");
+});
+
+test("recent-update helpers enforce 1-hour cutoff, pick max activity, and schedule exact expiry", () => {
+  assert.equal(RECENT_TASK_WINDOW_MS, 3600000);
+  assert.equal(isTaskRecentlyUpdated(minsAgo(0), NOW), true);
+  assert.equal(isTaskRecentlyUpdated(minsAgo(59), NOW), true);
+  assert.equal(isTaskRecentlyUpdated(new Date(NOW - 3599999).toISOString(), NOW), true);
+  // Exact 1-hour boundary is no longer recent.
+  assert.equal(isTaskRecentlyUpdated(minsAgo(60), NOW), false);
+  assert.equal(isTaskRecentlyUpdated(minsAgo(61), NOW), false);
+  // Small server/client clock skew ahead of client now counts as recent; invalid/empty does not.
+  assert.equal(isTaskRecentlyUpdated(msAhead(5000), NOW), true);
+  assert.equal(isTaskRecentlyUpdated("", NOW), false);
+  assert.equal(isTaskRecentlyUpdated(undefined, NOW), false);
+  assert.equal(isTaskRecentlyUpdated("not-a-timestamp", NOW), false);
+
+  // taskActivityTimestamp picks whichever of activity / updated is later.
+  const newerDoc = minsAgo(10);
+  const olderTask = minsAgo(180);
+  assert.equal(taskActivityTimestamp({ updated: olderTask, activity: newerDoc }), newerDoc);
+  assert.equal(taskActivityTimestamp({ updated: newerDoc, activity: olderTask }), newerDoc);
+  assert.equal(taskActivityTimestamp({ updated: olderTask }), olderTask);
+  assert.equal(taskActivityTimestamp({}), "");
+
+  // nextRecentExpiryMs returns soonest remaining ms among active recent timestamps, clamped >= 250ms.
+  assert.equal(
+    nextRecentExpiryMs([minsAgo(90), minsAgo(59), minsAgo(20)], NOW),
+    60000,
+  );
+  assert.equal(
+    nextRecentExpiryMs([new Date(NOW - (RECENT_TASK_WINDOW_MS - 50)).toISOString()], NOW),
+    250,
+  );
+  assert.equal(nextRecentExpiryMs([minsAgo(60), minsAgo(120), undefined], NOW), null);
+});
+
+test("shouldReplaceTracker refreshes on doc sync or task activity changes at equal revision", () => {
+  const prev = {
+    revision: 100,
+    file_sync: { synced_at: "2026-12-03T04:00:00Z" },
+    tasks: [{ id: "G1.1", updated: "2026-12-01T00:00:00Z", activity: "2026-12-01T00:00:00Z" }],
+  };
+  assert.equal(shouldReplaceTracker(undefined, prev), true);
+  assert.equal(shouldReplaceTracker(prev, { ...prev }), false);
+  // Stale lower revision is ignored even if file_sync differs.
+  assert.equal(
+    shouldReplaceTracker(prev, { ...prev, revision: 99, file_sync: { synced_at: "2026-12-03T05:00:00Z" } }),
+    false,
+  );
+  // Higher revision replaces.
+  assert.equal(shouldReplaceTracker(prev, { ...prev, revision: 101 }), true);
+  // Equal revision with newer file_sync.synced_at or changed activity replaces!
+  assert.equal(
+    shouldReplaceTracker(prev, {
+      ...prev,
+      file_sync: { synced_at: "2026-12-03T04:15:00Z" },
+      tasks: [{ id: "G1.1", updated: "2026-12-01T00:00:00Z", activity: "2026-12-03T04:15:00Z" }],
+    }),
+    true,
+  );
+  assert.equal(
+    shouldReplaceTracker(prev, {
+      ...prev,
+      tasks: [{ id: "G1.1", updated: "2026-12-01T00:00:00Z", activity: "2026-12-03T04:15:00Z" }],
+    }),
+    true,
+  );
+});
+
+test("board column collapse helpers normalize, toggle, and format desktop/compact CSS tracks", () => {
+  assert.deepEqual(BOARD_COLUMN_KEYS, ["unstaged", "Stage", "Run", "Review", "Done"]);
+  assert.deepEqual(
+    normalizeCollapsedBoardColumns(["Stage", "bogus", "Done", "Stage", 42]),
+    ["Stage", "Done"],
+  );
+  assert.deepEqual(normalizeCollapsedBoardColumns(null), []);
+
+  let cols = toggleCollapsedBoardColumn([], "Done");
+  assert.deepEqual(cols, ["Done"]);
+  cols = toggleCollapsedBoardColumn(cols, "unstaged");
+  assert.deepEqual(cols, ["Done", "unstaged"]);
+  cols = toggleCollapsedBoardColumn(cols, "Done");
+  assert.deepEqual(cols, ["unstaged"]);
+
+  const set = new Set(cols);
+  assert.equal(buildBoardGridTemplate(set, "desktop"), "2.75rem 1fr 1fr 1fr 1fr");
+  assert.equal(buildBoardGridTemplate(set, "compact"), "2.75rem 14rem 14rem 14rem 14rem");
+  assert.equal(
+    buildBoardGridTemplate(new Set(["unstaged", "Done"]), "desktop"),
+    "2.75rem 1fr 1fr 1fr 2.75rem",
+  );
 });

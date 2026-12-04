@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, Check, ChevronDown, ChevronRight, Copy, FileText, Folder, FolderOpen, RefreshCw } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, ChevronRight, Copy, FileText, Folder, FolderOpen, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -21,7 +21,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { api, fileHref, type RepoDirEntry, type RepoDirListing } from "@/lib/api";
-import { ago, type TaskDocFolder } from "@/lib/format";
+import { ago, fullTime, splitMiddle, type TaskDocFolder } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 function formatBytes(bytes: number): string {
@@ -165,56 +165,29 @@ function RepoFolderBody({
       <div className="flex min-w-0 flex-wrap items-center gap-1.5 rounded-lg border bg-muted/30 px-2 py-1.5">
         <Button
           type="button"
-          size="xs"
+          size="icon-xs"
           variant="outline"
           disabled={!canGoUp}
-          aria-label="Up one folder"
+          aria-label="Back to the parent folder"
+          title="Back"
+          className="size-8 touch:size-10"
           onClick={() => setCurrentPath(parentWithinRoot)}
         >
-          <ArrowUp className="size-3.5" aria-hidden="true" />
-          Up
+          <ArrowLeft className="size-4" aria-hidden="true" />
         </Button>
-        <nav aria-label="Folder breadcrumbs" className="flex min-w-0 flex-1 flex-wrap items-center gap-1 text-xs">
-          <Button
-            type="button"
-            size="xs"
-            variant={subParts.length === 0 ? "secondary" : "ghost"}
-            className="h-6 max-w-full px-1.5 font-mono text-xs"
-            onClick={() => setCurrentPath(rootPath)}
-          >
-            <span className="truncate">{title ?? rootPath}</span>
-          </Button>
-          {subParts.map((part, idx) => {
-            const target = `${rootPath}/${subParts.slice(0, idx + 1).join("/")}`;
-            const isLast = idx === subParts.length - 1;
-            return (
-              <span key={target} className="inline-flex items-center gap-1">
-                <ChevronRight className="size-3 text-muted-foreground" aria-hidden="true" />
-                <Button
-                  type="button"
-                  size="xs"
-                  variant={isLast ? "secondary" : "ghost"}
-                  className="h-6 px-1.5 font-mono text-xs"
-                  onClick={() => setCurrentPath(target)}
-                >
-                  {part}
-                </Button>
-              </span>
-            );
-          })}
-        </nav>
+        <span className="flex-1" aria-hidden="true" />
         <Button
           type="button"
           size="xs"
           variant="outline"
           disabled={copyDisabled}
           data-copy-folder-path="dialog"
-          title={loading ? "Resolving folder path…" : resolvedAbsPath ? `Copy folder path: ${resolvedAbsPath}` : "Absolute folder path unavailable"}
-          className="h-6 gap-1 px-2 text-xs"
+          title={loading ? "Resolving path…" : resolvedAbsPath ? `Copy path: ${resolvedAbsPath}` : "Absolute path unavailable"}
+          className="h-8 gap-1 px-2.5 text-xs touch:h-10"
           onClick={() => void handleCopyCurrentFolder()}
         >
           {copiedHere ? <Check className="size-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" /> : <Copy className="size-3.5" aria-hidden="true" />}
-          {copiedHere ? "Copied" : "Copy folder path"}
+          {copiedHere ? "Copied" : "Copy path"}
         </Button>
         <Button
           type="button"
@@ -222,6 +195,7 @@ function RepoFolderBody({
           variant="ghost"
           aria-label="Refresh folder"
           title="Refresh"
+          className="size-8 touch:size-10"
           onClick={() => setReloadTick((n) => n + 1)}
         >
           <RefreshCw className={loading ? "size-3.5 animate-spin" : "size-3.5"} aria-hidden="true" />
@@ -247,11 +221,14 @@ function RepoFolderBody({
                   >
                     <span className="flex min-w-0 items-center gap-2">
                       <FileText className="size-4 shrink-0 opacity-60" aria-hidden="true" />
-                      <span className="truncate font-mono text-xs">{entry.name}</span>
+                      <MiddleName name={entry.name} className="font-mono text-xs" />
                     </span>
                     <span className="flex shrink-0 items-center gap-2 text-xs tabular-nums">
-                      <Badge variant="outline" className="text-[10px]">Not previewable</Badge>
-                      <span>{formatBytes(entry.size)}</span>
+                      <Badge variant="outline" className="hidden text-[10px] sm:inline-flex">Not previewable</Badge>
+                      <span className="flex flex-col items-end leading-tight sm:flex-row sm:gap-2">
+                        <span>{formatBytes(entry.size)}</span>
+                        {entry.modified && <span title={fullTime(entry.modified)}>{ago(entry.modified)}</span>}
+                      </span>
                     </span>
                   </li>
                 );
@@ -270,18 +247,17 @@ function RepoFolderBody({
                       ) : (
                         <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                       )}
-                      <span className="truncate font-mono text-xs sm:text-sm">
-                        {entry.kind === "dir" ? `${entry.name}/` : entry.name}
-                      </span>
+                      <MiddleName name={entry.kind === "dir" ? `${entry.name}/` : entry.name} className="font-mono text-xs sm:text-sm" />
                     </span>
                     <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground tabular-nums">
                       {entry.kind === "dir" ? (
                         <ChevronRight className="size-4" aria-hidden="true" />
                       ) : (
-                        <>
+                        // phone: size above the updated time; wider screens: one line
+                        <span className="flex flex-col items-end leading-tight sm:flex-row sm:gap-2">
                           <span>{formatBytes(entry.size)}</span>
-                          <span className="hidden sm:inline">{ago(entry.modified)}</span>
-                        </>
+                          <span title={fullTime(entry.modified)}>{ago(entry.modified)}</span>
+                        </span>
                       )}
                     </span>
                   </button>
@@ -292,6 +268,17 @@ function RepoFolderBody({
         ) : null}
       </div>
     </div>
+  );
+}
+
+/** File name that elides the middle when space is short: the start and the extension stay visible. */
+function MiddleName({ name, className }: { name: string; className?: string }) {
+  const { head, tail } = splitMiddle(name);
+  return (
+    <span className={`flex min-w-0 ${className ?? ""}`} title={name}>
+      <span className="truncate">{head}</span>
+      {tail && <span className="shrink-0 whitespace-pre">{tail}</span>}
+    </span>
   );
 }
 

@@ -22,7 +22,7 @@ import { HoverTip } from "@/components/ui/tooltip";
 import { useBackLayer } from "@/hooks/use-back-layer";
 import { useLocalStorage } from "@/hooks/use-bus";
 import { api, fileHref } from "@/lib/api";
-import { GOAL_STATE_STYLE, PRIORITY_STYLE, TASK_STAGES, extractTaskDocLinks, isTaskInProgress, isTaskReadyNext, parseTaskStage, plainTaskTitle, resolveTaskFilesFolder, sortTasksByPriority, summarizeTaskProgress, type TaskDocFolder, type TaskProgressSummary } from "@/lib/format";
+import { GOAL_STATE_STYLE, PRIORITY_STYLE, TASK_STAGES, extractTaskDocLinks, isTaskInProgress, isTaskReadyNext, parseTaskStage, plainTaskTitle, resolveTaskFilesFolder, shouldReplaceTracker, sortTasksByPriority, summarizeTaskProgress, type TaskDocFolder, type TaskProgressSummary } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useMailroom } from "@/components/mailroom/context";
 import {
@@ -33,7 +33,7 @@ import {
 import { DecisionBadge, GoalsBoard, PriorityFlagControl, StageBadge, StateBadge, shouldHideStateBadge, titleParts, type GoalSummary as Goal, type GoalTask as Task, type TaskPriority } from "@/components/goals/goals-board";
 import { CopyFolderPathAction, OpenFolderAction, RepoFolderDialog } from "@/components/viewer/repo-folder-dialog";
 
-interface Tracker { goals: Goal[]; tasks: Task[]; order_revision: number; revision: number }
+interface Tracker { goals: Goal[]; tasks: Task[]; order_revision: number; revision: number; file_sync?: { synced_at?: string } }
 interface Evidence {
   events: { id: string; from: string; subject?: string; task_id?: string; excerpt: string; type: string }[];
   files: string[];
@@ -312,7 +312,7 @@ export function GoalsView() {
   const [data, setData] = useState<Tracker>();
   const [error, setError] = useState("");
   const [storedPrefs, setStoredPrefs] = useLocalStorage<unknown>("mr-goals-view", null);
-  const prefs = normalizeGoalsPrefs(storedPrefs);
+  const prefs = useMemo(() => normalizeGoalsPrefs(storedPrefs), [storedPrefs]);
   const { viewMode, filters, quick, openIds } = prefs;
   const setPrefs = useCallback((partial: Partial<GoalsPrefs>) => {
     setStoredPrefs((prev: unknown) => normalizeGoalsPrefs({ ...normalizeGoalsPrefs(prev), ...partial }));
@@ -340,7 +340,7 @@ export function GoalsView() {
     try {
       const result = await request<Tracker>("/api/todo");
       if (!signal?.aborted) {
-        setData((previous) => !previous || result.revision > previous.revision ? result : previous);
+        setData((previous) => shouldReplaceTracker(previous, result) ? result : previous);
         setError("");
       }
     } catch (cause) {
@@ -349,13 +349,14 @@ export function GoalsView() {
   }, []);
 
   useEffect(() => {
+    if (viewing) return;
     const controller = new AbortController();
     queueMicrotask(() => { void load(controller.signal); });
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") void load(controller.signal);
     }, 15000);
     return () => { controller.abort(); window.clearInterval(timer); };
-  }, [load]);
+  }, [load, viewing]);
 
   useEffect(() => registerViewRefresh("goals", async () => {
     setDetailRefresh((n) => n + 1);
@@ -578,7 +579,38 @@ export function GoalsView() {
           <div className="flex min-w-0 max-w-48 flex-1 items-center gap-1 overflow-hidden">{Object.entries(filters).flatMap(([key, values]) => values.map((value) => ({key: key as GoalFilterKey, value}))).slice(0, 2).map(({key,value}) => <button type="button" key={`${key}:${value}`} onClick={() => changeFilter(key,value)} aria-label={`Remove ${key} ${value}`} className="inline-flex max-w-24 shrink-0 items-center gap-1 truncate rounded-full bg-muted px-2 py-1 text-xs">{value}<X className="size-3" /></button>)}{Object.values(filters).flat().length > 2 && <span className="shrink-0 text-xs">+{Object.values(filters).flat().length - 2}</span>}</div>
           <TaskProgressBar inline dataAttr={{ "data-overall-progress": "true" }} summary={headerProgress} label={progressLabel} />
         </>}
-        {admin && data && <><Button size="sm" variant="outline" className="h-8" onClick={() => openEditor("goal")}><Plus /> Goal</Button><Button size="sm" className="h-8" disabled={!data.goals.length} onClick={() => openEditor("task")}><Plus /> Task</Button></>}
+        {admin && data && (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  size="sm"
+                  data-goals-add-trigger="true"
+                  className="h-8 shrink-0 px-2.5 aria-expanded:ring-2 aria-expanded:ring-ring/40"
+                >
+                  <Plus aria-hidden="true" /> Add
+                </Button>
+              }
+            />
+            <DropdownMenuContent align="end" className="w-36" data-goals-add-menu="true">
+              <DropdownMenuItem
+                className="touch:min-h-11"
+                data-goals-add-item="goal"
+                onClick={() => openEditor("goal")}
+              >
+                Goal
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                className="touch:min-h-11"
+                data-goals-add-item="task"
+                disabled={!data.goals.length}
+                onClick={() => openEditor("task")}
+              >
+                Task
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
       </header>
       {error && <div role="alert" className="shrink-0 border-b px-3 py-2 text-sm text-destructive">{error}</div>}
       {data ? (

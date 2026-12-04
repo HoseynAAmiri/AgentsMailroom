@@ -769,3 +769,131 @@ export function buildAgentUpsertPayload(
     notes: form.notes,
   };
 }
+
+/**
+ * Split a file name for middle elision: `head` may be cut with an ellipsis, `tail` always shows.
+ * The tail keeps the extension plus a few characters before it, so "a_long_report_name.pdf"
+ * reads "a_long_rep…name.pdf" when space is short. Names without an extension keep their last
+ * characters. Short names go entirely in `head`.
+ */
+export function splitMiddle(name: string, keepBeforeExt = 6): { head: string; tail: string } {
+  const dot = name.lastIndexOf(".");
+  const extLen = dot > 0 && name.length - dot <= 12 ? name.length - dot : 0;
+  const tailLen = extLen + keepBeforeExt;
+  if (name.length <= tailLen + 4) return { head: name, tail: "" };
+  return { head: name.slice(0, name.length - tailLen), tail: name.slice(name.length - tailLen) };
+}
+
+export const RECENT_TASK_WINDOW_MS = 60 * 60 * 1000;
+
+/** Return the most recent activity timestamp string across task edits and synced linked docs. */
+export function taskActivityTimestamp(task: { activity?: string; updated?: string }): string {
+  const candidates = [task.activity, task.updated].filter(
+    (value): value is string => typeof value === "string" && value.trim().length > 0,
+  );
+  let best = "";
+  let bestMs = Number.NEGATIVE_INFINITY;
+  for (const candidate of candidates) {
+    const parsed = Date.parse(candidate);
+    if (Number.isFinite(parsed)) {
+      if (parsed > bestMs) {
+        bestMs = parsed;
+        best = candidate;
+      }
+    } else if (!best) {
+      best = candidate;
+    }
+  }
+  return best;
+}
+
+/** True when `timestamp` falls within `windowMs` before `nowMs` (strictly `< windowMs`). */
+export function isTaskRecentlyUpdated(
+  timestamp: string | undefined,
+  nowMs: number,
+  windowMs = RECENT_TASK_WINDOW_MS,
+): boolean {
+  if (!timestamp || !Number.isFinite(nowMs) || !Number.isFinite(windowMs) || windowMs <= 0) {
+    return false;
+  }
+  const ts = Date.parse(timestamp);
+  if (!Number.isFinite(ts)) return false;
+  return nowMs - ts < windowMs;
+}
+
+/** Milliseconds until the earliest active recent-update timestamp expires, or null if none are active. */
+export function nextRecentExpiryMs(
+  timestamps: readonly (string | undefined)[],
+  nowMs: number,
+  windowMs = RECENT_TASK_WINDOW_MS,
+): number | null {
+  if (!Number.isFinite(nowMs) || !Number.isFinite(windowMs) || windowMs <= 0) return null;
+  let soonest = Number.POSITIVE_INFINITY;
+  for (const raw of timestamps) {
+    if (!raw) continue;
+    const ts = Date.parse(raw);
+    if (!Number.isFinite(ts)) continue;
+    const remaining = ts + windowMs - nowMs;
+    if (remaining > 0 && remaining < soonest) {
+      soonest = remaining;
+    }
+  }
+  return Number.isFinite(soonest) ? Math.max(250, soonest) : null;
+}
+
+export interface TrackerLike {
+  revision: number;
+  file_sync?: { synced_at?: string };
+  tasks: readonly { id: string; activity?: string; updated?: string }[];
+}
+
+/** Accept tracker refreshes on revision advances OR doc-sync / task activity updates at equal revision. */
+export function shouldReplaceTracker<T extends TrackerLike>(previous: T | undefined, next: T): boolean {
+  if (!previous) return true;
+  if (next.revision > previous.revision) return true;
+  if (next.revision < previous.revision) return false;
+  if ((next.file_sync?.synced_at ?? "") !== (previous.file_sync?.synced_at ?? "")) return true;
+  if (next.tasks.length !== previous.tasks.length) return true;
+  for (let i = 0; i < next.tasks.length; i += 1) {
+    const a = previous.tasks[i];
+    const b = next.tasks[i];
+    if (!a || a.id !== b.id) return true;
+    if ((a.activity ?? "") !== (b.activity ?? "") || (a.updated ?? "") !== (b.updated ?? "")) return true;
+  }
+  return false;
+}
+
+export const BOARD_COLUMN_KEYS = ["unstaged", "Stage", "Run", "Review", "Done"] as const;
+export type BoardColumnKey = (typeof BOARD_COLUMN_KEYS)[number];
+const BOARD_COLUMN_KEY_SET: ReadonlySet<string> = new Set(BOARD_COLUMN_KEYS);
+
+export function normalizeCollapsedBoardColumns(raw: unknown): BoardColumnKey[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<BoardColumnKey>();
+  const out: BoardColumnKey[] = [];
+  for (const item of raw) {
+    if (typeof item === "string" && BOARD_COLUMN_KEY_SET.has(item)) {
+      const key = item as BoardColumnKey;
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push(key);
+      }
+    }
+  }
+  return out;
+}
+
+export function toggleCollapsedBoardColumn(
+  current: readonly BoardColumnKey[],
+  key: BoardColumnKey,
+): BoardColumnKey[] {
+  return current.includes(key) ? current.filter((item) => item !== key) : [...current, key];
+}
+
+export function buildBoardGridTemplate(
+  collapsed: ReadonlySet<BoardColumnKey>,
+  mode: "desktop" | "compact",
+): string {
+  const expandedTrack = mode === "desktop" ? "1fr" : "14rem";
+  return BOARD_COLUMN_KEYS.map((key) => (collapsed.has(key) ? "2.75rem" : expandedTrack)).join(" ");
+}
