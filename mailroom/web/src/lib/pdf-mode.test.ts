@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type * as PdfModeModule from "./pdf-mode";
 
-const { shouldUseNativePdfEmbed } = (await import(
+const { shouldPauseBackgroundWork, shouldUseNativePdfEmbed } = (await import(
   new URL("./pdf-mode.ts", import.meta.url).href
 )) as typeof PdfModeModule;
 
@@ -26,4 +26,10 @@ test("uses stock pdfjs viewer fallback when mobile, force-touch, or native PDF v
     shouldUseNativePdfEmbed({ pdfViewerEnabled: false, isForceTouch: false, isCoarsePointer: false }),
     false,
   );
+});
+
+test("pauses background loops only while a file modal is open", () => {
+  assert.equal(shouldPauseBackgroundWork(null), false);
+  assert.equal(shouldPauseBackgroundWork(undefined), false);
+  assert.equal(shouldPauseBackgroundWork({ href: "/repo/a.pdf", path: "a.pdf" }), true);
 });

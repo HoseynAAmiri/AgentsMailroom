@@ -349,13 +349,14 @@ export function GoalsView() {
   }, []);
 
   useEffect(() => {
+    if (viewing) return;
     const controller = new AbortController();
     queueMicrotask(() => { void load(controller.signal); });
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") void load(controller.signal);
     }, 15000);
     return () => { controller.abort(); window.clearInterval(timer); };
-  }, [load]);
+  }, [load, viewing]);
 
   useEffect(() => registerViewRefresh("goals", async () => {
     setDetailRefresh((n) => n + 1);

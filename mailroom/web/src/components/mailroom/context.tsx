@@ -19,6 +19,7 @@ import {
   type Thread,
 } from "@/lib/threads";
 import { executeClickResolution, selectResolvableTargets } from "@/lib/resolve-human";
+import { shouldPauseBackgroundWork } from "@/lib/pdf-mode";
 import type { Agent, BusEvent, ClickResolution, MailTaskIndex, Snapshot } from "@/lib/types";
 import { buildLastActivityMap, displayName, resolveActivityNow } from "@/lib/format";
 
@@ -137,8 +138,10 @@ const MAILBOX_FEEDBACK = {
 } as const;
 
 export function MailroomProvider({ children }: { children: ReactNode }) {
-  const { snap, events, snapshotReceivedAt, connected, error, refresh, setUserState, appendEvents } = useBus();
-  const tickNow = useNow(30000);
+  const [viewing, setViewing] = useState<ViewedFile | null>(null);
+  const modalPaused = shouldPauseBackgroundWork(viewing);
+  const { snap, events, snapshotReceivedAt, connected, error, refresh, setUserState, appendEvents } = useBus({ paused: modalPaused });
+  const tickNow = useNow(30000, modalPaused);
   const activityNow = resolveActivityNow(tickNow, snapshotReceivedAt);
   useEffect(() => {
     if (snap?.capabilities?.admin !== undefined) {
@@ -158,13 +161,13 @@ export function MailroomProvider({ children }: { children: ReactNode }) {
     }
   }, []);
   useEffect(() => {
-    if (view !== "mail") return;
-    void refreshMailTasks();
+    if (view !== "mail" || modalPaused) return;
+    queueMicrotask(() => { void refreshMailTasks(); });
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") void refreshMailTasks();
     }, 15000);
     return () => window.clearInterval(timer);
-  }, [view, refreshMailTasks]);
+  }, [view, modalPaused, refreshMailTasks]);
   const [avatarColors, setAvatarColors] = useLocalStorage<Record<string, string>>("mr-avatar-colors", {});
   const setAvatarColor = (agentId: string, colorId: string | null) => {
     setAvatarColors((current) => {
@@ -199,7 +202,6 @@ export function MailroomProvider({ children }: { children: ReactNode }) {
   const [resolving, setResolving] = useState(false);
   const [summonOpen, setSummonOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
-  const [viewing, setViewing] = useState<ViewedFile | null>(null);
 
   /** Mail / Team / Machines / Files — Back returns to the previous page. */
   const setView = useCallback(
@@ -467,7 +469,7 @@ export function MailroomProvider({ children }: { children: ReactNode }) {
     } finally {
       setSending(false);
     }
-  }, [compose, refresh, setCompose, events, snap?.tasks, mailTasks]);
+  }, [compose, refresh, setCompose, events, snap, mailTasks]);
 
   const value: Ctx = {
     snap,

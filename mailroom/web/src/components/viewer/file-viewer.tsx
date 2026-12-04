@@ -386,7 +386,7 @@ function getClientPdfMode(): "native" | "pdfjs" {
   return shouldUseNativePdfEmbed({
     pdfViewerEnabled: Boolean(navigator.pdfViewerEnabled),
     isForceTouch: document.documentElement.classList.contains("force-touch"),
-    isCoarsePointer: window.matchMedia("(pointer: coarse)").matches,
+    isCoarsePointer: window.matchMedia("(pointer: coarse) and (hover: none)").matches,
   })
     ? "native"
     : "pdfjs";
@@ -428,6 +428,8 @@ function PdfView({ src, name }: { src: string; name: string }) {
           viewer,
           eventBus,
           linkService: links,
+          maxCanvasPixels: 4_096_000,
+          enableDetailCanvas: true,
         });
         links.setViewer(instance);
         pdfViewer = instance;
@@ -485,12 +487,12 @@ function PdfView({ src, name }: { src: string; name: string }) {
   }
 
   if (mode === "native") {
-    return <iframe src={src} title={name} data-pdf-mode="native" className="block h-full w-full border-0 bg-muted/40" />;
+    return <iframe src={src} title={name} data-pdf-mode="native" className="block h-full w-full border-0 bg-white [contain:strict]" />;
   }
 
   return (
     <div className="relative h-full w-full bg-muted/40" data-pdf-mode="pdfjs">
-      <div ref={containerRef} className="absolute inset-0 overflow-auto">
+      <div ref={containerRef} className="absolute inset-0 overflow-auto [contain:strict] [will-change:scroll-position]">
         <div ref={viewerRef} className="pdfViewer" />
       </div>
       {loading && !error && (
@@ -859,8 +861,8 @@ export function FileViewer() {
   return (
     <DialogPrimitive.Root open={!!viewing} onOpenChange={(o) => !o && close()}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Backdrop className="fixed inset-0 z-50 bg-black/50 duration-100 supports-backdrop-filter:backdrop-blur-xs data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0" />
-        <DialogPrimitive.Popup className="fixed inset-0 z-50 flex flex-col overflow-hidden bg-popover text-popover-foreground outline-none duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 sm:inset-6 sm:rounded-xl sm:ring-1 sm:ring-foreground/10 lg:inset-x-[max(1.5rem,calc(50vw-36rem))]">
+        <DialogPrimitive.Backdrop className="fixed inset-0 z-50 bg-black/60" />
+        <DialogPrimitive.Popup className="fixed inset-0 z-50 flex flex-col bg-popover text-popover-foreground outline-none sm:inset-6 sm:ring-1 sm:ring-foreground/10 lg:inset-x-[max(1.5rem,calc(50vw-36rem))]">
           {viewing && <FileViewerBody key={viewing.href} viewing={viewing} />}
         </DialogPrimitive.Popup>
       </DialogPrimitive.Portal>
