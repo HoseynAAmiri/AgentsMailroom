@@ -27,7 +27,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ZOOM_MENU_PRESETS, isFitZoom, steppedPercent, zoomForPercent, zoomPercent } from "@/lib/zoom";
-import { shouldUseNativePdfEmbed } from "@/lib/pdf-mode";
+import { loadPdfJsSequentially, shouldUseNativePdfEmbed } from "@/lib/pdf-mode";
 import { useMailroom, type ViewedFile } from "@/components/mailroom/context";
 
 const MIN_ZOOM = 0.25;
@@ -414,10 +414,10 @@ function PdfView({ src, name }: { src: string; name: string }) {
 
     void (async () => {
       try {
-        const [pdfjs, pdfjsViewer] = await Promise.all([
-          import("pdfjs-dist"),
-          import("pdfjs-dist/web/pdf_viewer.mjs"),
-        ]);
+        const [pdfjs, pdfjsViewer] = await loadPdfJsSequentially(
+          () => import("pdfjs-dist"),
+          () => import("pdfjs-dist/web/pdf_viewer.mjs"),
+        );
         if (dead) return;
 
         pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
