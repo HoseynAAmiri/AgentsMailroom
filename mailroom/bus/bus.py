@@ -254,6 +254,37 @@ def _is_syncable_repo_path(rel_path: str, size: int) -> bool:
     return ext in TEXT_EXT or ext in MIME
 
 
+def _iter_syncable_git_blobs(
+    raw_stdout: bytes,
+    relative_file_fn: Any,
+    todo_error_cls: type[Exception],
+) -> list[tuple[str, str, int]]:
+    """Parse `git ls-tree -r -z -l` output into deduplicated syncable `(path, oid, size)` tuples."""
+    entries: list[tuple[str, str, int]] = []
+    seen_paths: set[str] = set()
+    for raw_entry in raw_stdout.split(b"\x00"):
+        if not raw_entry:
+            continue
+        tab_idx = raw_entry.find(b"\t")
+        if tab_idx == -1:
+            continue
+        meta = raw_entry[:tab_idx].decode("ascii", errors="replace").split()
+        rel_raw = raw_entry[tab_idx + 1 :].decode("utf-8", errors="surrogateescape")
+        if len(meta) < 4 or meta[1] != "blob" or meta[3] == "-":
+            continue
+        blob_oid = meta[2].lower()
+        size = int(meta[3])
+        try:
+            rel_path = relative_file_fn(rel_raw)
+        except todo_error_cls:
+            continue
+        if rel_path in seen_paths or not _is_syncable_repo_path(rel_path, size):
+            continue
+        seen_paths.add(rel_path)
+        entries.append((rel_path, blob_oid, size))
+    return entries
+
+
 def sync_repo_files(
     ref: str = "auto",
     *,
@@ -281,25 +312,31 @@ def sync_repo_files(
             raise TodoError(f"Git ref {ref!r} not found in workspace", 400)
         resolved_ref, commit_sha = resolved
 
+        linked_paths = sorted(active_store.linked_paths()) if include_linked else []
         existing = {r["path"]: r for r in active_store.list_file_records()}
         if only_if_changed:
             sync_state = active_store.file_sync_status()
-            linked_candidates = [
-                p for p in active_store.linked_paths()
-                if not p.startswith(ATTACH_REF_PREFIX) and p not in existing
-            ]
-            if (
-                sync_state.get("source_commit") == commit_sha
-                and int(sync_state.get("file_count") or 0) > 0
-                and not linked_candidates
-            ):
-                return {"skipped": True, "reason": "unchanged", "source_ref": resolved_ref, "source_commit": commit_sha}
+            if sync_state.get("source_commit") == commit_sha and int(sync_state.get("file_count") or 0) > 0:
+                linked_candidates = [
+                    p for p in linked_paths
+                    if not p.startswith(ATTACH_REF_PREFIX) and p not in existing
+                ]
+                has_syncable_linked = False
+                if linked_candidates:
+                    chk = _run_repo_git(["ls-tree", "-r", "-z", "-l", commit_sha, "--", *linked_candidates], text=False)
+                    if chk.returncode != 0:
+                        raise TodoError(f"git ls-tree failed for {resolved_ref}", 500)
+                    has_syncable_linked = any(
+                        rel_path not in existing
+                        for rel_path, _, _ in _iter_syncable_git_blobs(chk.stdout, relative_file, TodoError)
+                    )
+                if not has_syncable_linked:
+                    return {"skipped": True, "reason": "unchanged", "source_ref": resolved_ref, "source_commit": commit_sha}
 
         targets = [p for p in prefixes if p]
-        if include_linked:
-            for p in sorted(active_store.linked_paths()):
-                if not p.startswith(ATTACH_REF_PREFIX) and not any(p.startswith(pref) for pref in targets):
-                    targets.append(p)
+        for p in linked_paths:
+            if not p.startswith(ATTACH_REF_PREFIX) and not any(p.startswith(pref) for pref in targets):
+                targets.append(p)
         if not targets:
             return {"skipped": True, "reason": "no_targets", "source_ref": resolved_ref, "source_commit": commit_sha}
 
@@ -310,24 +347,7 @@ def sync_repo_files(
         candidates: list[dict[str, Any]] = []
         need_oids: list[str] = []
         seen_paths: set[str] = set()
-        for raw_entry in proc.stdout.split(b"\x00"):
-            if not raw_entry:
-                continue
-            tab_idx = raw_entry.find(b"\t")
-            if tab_idx == -1:
-                continue
-            meta = raw_entry[:tab_idx].decode("ascii", errors="replace").split()
-            rel_raw = raw_entry[tab_idx + 1:].decode("utf-8", errors="surrogateescape")
-            if len(meta) < 4 or meta[1] != "blob" or meta[3] == "-":
-                continue
-            blob_oid = meta[2].lower()
-            size = int(meta[3])
-            try:
-                rel_path = relative_file(rel_raw)
-            except TodoError:
-                continue
-            if rel_path in seen_paths or not _is_syncable_repo_path(rel_path, size):
-                continue
+        for rel_path, blob_oid, size in _iter_syncable_git_blobs(proc.stdout, relative_file, TodoError):
             seen_paths.add(rel_path)
             prev = existing.get(rel_path)
             if not overwrite_local and prev and prev.get("source_ref") == "local-file":

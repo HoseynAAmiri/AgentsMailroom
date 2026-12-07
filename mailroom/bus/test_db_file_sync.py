@@ -910,6 +910,109 @@ class DbFileSyncTest(unittest.TestCase):
             t1_missing_unlink = next(t for t in db.list_state()["tasks"] if t["id"] == "G1.1")
             self.assertEqual(t1_missing_unlink["updated"], old_ts)
 
+    def test_only_if_changed_ignores_unresolvable_linked_candidates(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            repo = root / "repo"
+            repo.mkdir()
+            _git(repo, "init", "-b", "main")
+            _git(repo, "config", "user.email", "test@localhost")
+            _git(repo, "config", "user.name", "Tester")
+
+            g915_dir = repo / "docs" / "goals-and-tasks" / "G9" / "g9_15_matched_comparison"
+            g915_dir.mkdir(parents=True)
+            (repo / "docs" / "GOALS.md").write_text("## Goal 9. Comparison\n- G9.15 `[~]` Matched comparison\n", encoding="utf-8")
+            main_dossier = b"# G9.15 main\n"
+            dossier_rel = "docs/goals-and-tasks/G9/g9_15_matched_comparison/dossier.md"
+            (g915_dir / "dossier.md").write_bytes(main_dossier)
+            (repo / "refs").mkdir(parents=True)
+            tracked_note = b"# Tracked ref note\n"
+            (repo / "refs" / "tracked_note.md").write_bytes(tracked_note)
+            (repo / "cases").mkdir(parents=True)
+            (repo / "cases" / "blob.bin").write_bytes(b"\x00\x01\x02")
+            (repo / ".gitignore").write_text("cases/*/out/\n", encoding="utf-8")
+            _git(repo, "add", "docs", "refs", "cases/blob.bin", ".gitignore")
+            _git(repo, "commit", "-m", "main v1")
+            c_v1 = _git(repo, "rev-parse", "HEAD")
+
+            # Unmerged dev branch changes dossier content.
+            _git(repo, "checkout", "-b", "dev")
+            dev_dossier = b"# G9.15 restored from dev branch\n"
+            (g915_dir / "dossier.md").write_bytes(dev_dossier)
+            _git(repo, "commit", "-am", "dev dossier update")
+            _git(repo, "checkout", "main")
+
+            # Git-ignored workspace file (never in git ls-tree main).
+            ignored_rel = "cases/g9_15_comparison/out/machineB_leg1/g9_15_cortical/run_note.md"
+            ignored_file = repo / ignored_rel
+            ignored_file.parent.mkdir(parents=True)
+            ignored_file.write_text("# Machine B run note\n", encoding="utf-8")
+
+            store = _make_store(root)
+            (root / "home").mkdir()
+            env = {
+                **os.environ,
+                "HOME": str(root / "home"),
+                "COORD_STORE": str(store),
+                "BUS_REPO_DIR": str(repo),
+                "PYTHONDONTWRITEBYTECODE": "1",
+            }
+            subprocess.run([sys.executable, str(BUS_DIR / "bus.py"), "todo", "seed"], env=env, check=True, stdout=subprocess.DEVNULL)
+
+            bus_mod = _load_bus_module("test_bus_linked_candidates", env)
+            res_init = bus_mod.sync_repo_files(ref="auto", editor="user")
+            self.assertEqual(res_init["source_commit"], c_v1)
+
+            # Restore dossier from unmerged dev branch (--ref dev => source_ref='dev', not 'local-file').
+            bus_mod.sync_single_file(dossier_rel, ref="dev", editor="user")
+            restored = bus_mod.todo_store().read_file_content(dossier_rel)
+            assert restored is not None
+            self.assertEqual(restored[0]["source_ref"], "dev")
+            self.assertEqual(restored[1], dev_dossier)
+
+            # Link git-ignored workspace output, missing path, and tracked non-syncable .bin path.
+            bus_mod.todo_mutation({"action": "link", "id": "G9.15", "agent": "a3", "path": ignored_rel}, admin=False)
+            with bus_mod.todo_store().backend.connect() as conn:
+                conn.execute(
+                    "INSERT OR IGNORE INTO links(task_id,path,editor) VALUES (?,?,?)",
+                    ("G9.15", "cases/missing/nope.md", "a3"),
+                )
+                conn.execute(
+                    "INSERT OR IGNORE INTO links(task_id,path,editor) VALUES (?,?,?)",
+                    ("G9.15", "cases/blob.bin", "a3"),
+                )
+                # Remove sync_repo_files auto-inserted workspace record for ignored_rel if any, ensuring it stays uncached like machineB links.
+                conn.execute("DELETE FROM file_records WHERE path=?", (ignored_rel,))
+                sentinel_ts = "2026-12-07T01:00:00+00:00"
+                conn.execute("UPDATE file_sync_state SET synced_at=? WHERE singleton=1", (sentinel_ts,))
+                conn.commit()
+
+            tick1 = bus_mod.sync_repo_files(ref="auto", editor="auto-sync", only_if_changed=True)
+            self.assertTrue(tick1.get("skipped"))
+            self.assertEqual(tick1.get("reason"), "unchanged")
+            self.assertEqual(bus_mod.todo_store().file_sync_status()["synced_at"], sentinel_ts)
+            still_dev = bus_mod.todo_store().read_file_content(dossier_rel)
+            assert still_dev is not None
+            self.assertEqual(still_dev[0]["source_ref"], "dev")
+            self.assertEqual(still_dev[1], dev_dossier)
+
+            # Linking a tracked, syncable file outside FILE_SYNC_PREFIXES syncs once, then returns unchanged.
+            with bus_mod.todo_store().backend.connect() as conn:
+                conn.execute(
+                    "INSERT OR IGNORE INTO links(task_id,path,editor) VALUES (?,?,?)",
+                    ("G9.15", "refs/tracked_note.md", "a3"),
+                )
+                conn.commit()
+            tick2 = bus_mod.sync_repo_files(ref="auto", editor="auto-sync", only_if_changed=True)
+            self.assertFalse(tick2.get("skipped"))
+            synced_note = bus_mod.todo_store().read_file_content("refs/tracked_note.md")
+            assert synced_note is not None
+            self.assertEqual(synced_note[1], tracked_note)
+
+            tick3 = bus_mod.sync_repo_files(ref="auto", editor="auto-sync", only_if_changed=True)
+            self.assertTrue(tick3.get("skipped"))
+            self.assertEqual(tick3.get("reason"), "unchanged")
+
 
 if __name__ == "__main__":
     unittest.main()
